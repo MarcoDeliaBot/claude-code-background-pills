@@ -1,5 +1,7 @@
 # Background Pills for Claude Code
 
+[![Buy me a coffee](https://img.shields.io/badge/%E2%98%95-Buy%20me%20a%20coffee-orange)](https://github.com/sponsors/MarcoDeliaBot)
+
 See what Claude Code is doing in the background at a glance. **Background Pills** adds one quiet
 row of pills above (or, if you prefer, below) the Claude Code message box, one pill for each piece
 of background work. It
@@ -106,6 +108,10 @@ claude plugin test background-pills
 The mod is one hooks module, [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx),
 with its tests next to it. The pictures in this README are drawn by the mod's own pill code; the
 message box around them is a mock-up.
+
+## Support
+
+If this saved you time, you can [buy me a coffee ☕](https://github.com/sponsors/MarcoDeliaBot).
 
 ## License
 
