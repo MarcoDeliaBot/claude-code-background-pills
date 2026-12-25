@@ -1,6 +1,6 @@
 # Background Pills for Claude Code
 
-[![Buy me a coffee](https://img.shields.io/badge/%E2%98%95-Buy%20me%20a%20coffee-orange)](https://github.com/sponsors/MarcoDeliaBot)
+[![Buy me a coffee](https://img.shields.io/badge/%E2%98%95-Buy%20me%20a%20coffee-orange)](https://github.com/sponsors/MarcoDeliaBot?frequency=one-time)
 
 See what Claude Code is doing in the background at a glance. **Background Pills** adds one quiet
 row of pills above (or, if you prefer, below) the Claude Code message box, one pill for each piece
@@ -111,7 +111,7 @@ message box around them is a mock-up.
 
 ## Support
 
-If this saved you time, you can [buy me a coffee ☕](https://github.com/sponsors/MarcoDeliaBot).
+If this saved you time, you can [buy me a coffee ☕](https://github.com/sponsors/MarcoDeliaBot?frequency=one-time).
 
 ## License
 
