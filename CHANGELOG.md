@@ -1,0 +1,35 @@
+# Changelog
+
+## 0.7.0
+
+New
+
+- Plan limits: a pill each for the 5-hour and the weekly limit, with the percent used and the time
+  to the reset. Shown while work runs, and at any time from 80%; orange from 80%, red from 95%.
+  `/pills limits on | off | auto`.
+- Work that fails stays red with a ✗ for 30 seconds, with its exit code in the detail.
+- The detail of a pill says when the 5-hour limit may run out before that work ends (an estimate).
+
+Fixed
+
+- Privacy: the store kept commands as written, passwords and keys included. It now keeps a SHA-256
+  fingerprint of the whole text, and deletes the old entries at the first start.
+- A name cut in the middle of an emoji broke its pill.
+- Terminal colour codes in a command broke its pill.
+- `sleep 5; npm run build` and loops with a `sleep` got an exact countdown that was wrong. Only a
+  command made of waits gets one now; `sleep 1m 30s` is 90 seconds, and waits side by side do not
+  add up.
+- A workflow whose agents name no phase stayed at 0%.
+- The same workflow could show as two pills.
+- Chinese, Japanese, Korean and emoji were measured too narrow, and cut.
+- An agent with no start time showed hundreds of thousands of hours.
+
+Tests now run on GitHub at every push, on Claude Code 2.1.330 and on the newest version.
+
+## 0.6.0
+
+- `/pills above` and `/pills below` pick where the row sits.
+
+## 0.5.0
+
+- English edition, product pictures, icon.

@@ -583,12 +583,12 @@ test('A. the limits show while work runs, and at any time from 80%', async ($, o
   expect(await alts()).toEqual(['5h limit · 81% · 1h 55m'])
   expect(h.last()).toBe(undefined)
 
-  await $.session.measure(measured([{ kind: 'five_hour', percentUsed: 96, resetsAt: at(2 * HOUR) }]))
+  await $.session.measure(measured([{ kind: 'five_hour', percentUsed: 96, resetsAt: at(6 * MIN) }]))
   await h.clock.advance(1000)
   expect((await pictures(ui))[0]?.source).toContain('fill="#d13c32"')
 
   // Past its reset the figure is old: it goes.
-  await h.clock.advance(2 * HOUR)
+  await h.clock.advance(MIN)
   expect(await alts()).toEqual([])
   await ui.unmount()
 })

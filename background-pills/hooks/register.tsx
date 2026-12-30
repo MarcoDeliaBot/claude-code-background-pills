@@ -620,10 +620,10 @@ const SVG_STYLE =
   '<style>' +
   '.bg{fill:none}.bd{fill:none;stroke:#d9d7cf}.tx{fill:#1f1e1d}.dim{fill:#6f6d67}.acc{fill:#c4623f}' +
   '.okbg{fill:#e3f3e9}.okbd{fill:none;stroke:#2f9e5b}.ok{fill:#2f9e5b}' +
-  '.nobg{fill:#fbe6e3}.nobd{fill:none;stroke:#c5352b}.no{fill:#b3271e}.wrbd{fill:none;stroke:#e08a00}.wr{fill:#8f5600}' +
+  '.nobg{fill:#fbe6e3}.nobd{fill:none;stroke:#c5352b}.no{fill:#9c1f17}.wrbd{fill:none;stroke:#e08a00}.wr{fill:#7d4a00}.cal{fill:#57554f}' +
   '@media (prefers-color-scheme: dark){.bd{stroke:#4a4944}.tx{fill:#ecebe6}.dim{fill:#a3a19a}' +
   '.acc{fill:#e5876a}.okbg{fill:#1f3a2a}.okbd{stroke:#3fb96f}.ok{fill:#3fb96f}' +
-  '.nobg{fill:#3f1f1c}.nobd{stroke:#ef6b60}.no{fill:#ff938a}.wrbd{stroke:#d98f1f}.wr{fill:#f2b552}}' +
+  '.nobg{fill:#3f1f1c}.nobd{stroke:#ef6b60}.no{fill:#ff938a}.wrbd{stroke:#d98f1f}.wr{fill:#f2b552}.cal{fill:#c4c2ba}}' +
   'text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12.5px}' +
   '.b{font-weight:600}.n{font-variant-numeric:tabular-nums}' +
   '</style>'
@@ -650,7 +650,7 @@ export function textWidth(text: string, isBold = false, font = 12.5): number {
 
 /** How each tone looks: fill, border and time on the desktop, colour on the terminal. */
 const TONES = {
-  calm: { fill: GREY, border: 'bd', text: 'dim n', term: undefined },
+  calm: { fill: GREY, border: 'bd', text: 'cal n', term: undefined },
   warn: { fill: AMBER, border: 'wrbd', text: 'wr n', term: 'warning' },
   alert: { fill: RED, border: 'nobd', text: 'no n', term: 'error' },
 } as const
