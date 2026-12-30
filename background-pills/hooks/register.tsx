@@ -5,7 +5,10 @@
 //   the time left; work with no known end shows a pulsing dot and its time;
 // - pointing at a pill shows its detail on the same row (phase and agents,
 //   what an agent is doing and its tokens, where a command's length comes from);
-// - work that ends well turns green with a ✓ for two seconds, then goes;
+// - work that ends well turns green with a ✓ for two seconds, then goes; work
+//   that fails turns red with a ✗ for thirty;
+// - the plan's limits (5 hours, week) have a pill each: while work runs, and
+//   from 80% used on at any time (`/pills limits on | off | auto`);
 // - pills that do not fit the row are counted in a last «+N».
 // The row sits above the message box (the band) or under it (the hint line),
 // as the person picks with `/pills above` or `/pills below`; the pick is kept
@@ -20,19 +23,31 @@
 // - Bash / PowerShell calls answered with a backgroundTaskId;
 // - task notifications (prompt.submit, origin task-notification) for each end;
 // - classic.Stop's background_tasks, the session's own list of what is in flight;
-// - $.agent.list() for every other running agent, read every second.
+// - $.agent.list() for every other running agent, read every second;
+// - $.session.usage() and session.measure for the limits: no network of its own.
 // How long finished commands and workflows took is kept across sessions in
-// $.store, so the next run of the same one gets a countdown.
+// $.store under a fingerprint of the command, never its words, so the next run
+// of the same one gets a countdown.
 
 import { atom, read, update } from 'claude-code'
 import type { AgentInfo, EngineInterface, Register } from 'claude-code'
 
+export { sleepMs } from './wait'
+
+import { sha256 } from './hash'
+import { ALERT_AT, NO_LIMITS, WARN_AT, liveWindows, runsOutAt, takeLimits, until } from './limits'
+import { cells, characters, clip, isWide, printable } from './text'
+import { sleepMs } from './wait'
 import type {
   FinishedPill,
+  GoneTask,
+  Limits,
+  LimitsMode,
   Place,
   Work,
   Live,
   LiveAgent,
+  TrackedAgent,
   TrackedOther,
   TrackedShell,
   TrackedWorkflow,
@@ -45,22 +60,34 @@ const work = atom({ plugin: 'background-pills', key: 'work' } as const, EMPTY, {
 const live = atom({ plugin: 'background-pills', key: 'live' } as const, NO_LIVE)
 const place = atom({ plugin: 'background-pills', key: 'place' } as const, 'above' as Place)
 
+const limits = atom({ plugin: 'background-pills', key: 'limits' } as const, NO_LIMITS)
+const limitsMode = atom({ plugin: 'background-pills', key: 'limitsMode' } as const, 'auto' as LimitsMode)
+
 const TICK_MS = 1000
 /** A workflow whose task id is still unknown is kept this long without the session listing it. */
 const UNCONFIRMED_MS = 120_000
 /** How long a finished pill stays green. */
 const DONE_MS = 2000
-/** The longest name a pill shows. */
+/** How long a failed one stays red. */
+const FAILED_MS = 30_000
+/** How long a task the session no longer lists is kept, for the notification of its end. */
+const GONE_MS = 300_000
+/** The longest name a pill shows, in terminal cells. */
 const NAME_MAX = 24
 
 const HISTORY_KEY = 'durations'
 const PLACE_KEY = 'position'
+const LIMITS_KEY = 'limits'
 /** The status line waits this long for the row before it speaks. */
 const STATUS_GRACE_MS = 2500
 const HISTORY_RUNS = 5
 const HISTORY_KEYS = 80
 
+const FRAMES = ['◐', '◓', '◑', '◒']
 const ORANGE = '#d97757'
+const AMBER = '#e08a00'
+const RED = '#d13c32'
+const GREY = '#8a8880'
 
 type Dollar = EngineInterface
 type ListedTask = {
@@ -119,50 +146,37 @@ export function parseMeta(script: string): { name?: string; phases: string[] } {
   return name === undefined ? { phases } : { name, phases }
 }
 
+export type EndedTask = { id: string; status: string; exitCode?: number }
+
 /** The tasks a task notification reports as ended, each with its status. */
-export function endedTasks(text: string): Array<{ id: string; status: string }> {
-  const out: Array<{ id: string; status: string }> = []
+export function endedTasks(text: string): EndedTask[] {
+  const out: EndedTask[] = []
 
   for (const block of text.split('<task-notification>')) {
     const id = /<task-id>\s*([^<\s]+)\s*<\/task-id>/.exec(block)?.[1]
 
     if (id === undefined) continue
 
-    out.push({ id, status: /<status>\s*([^<\s]+)\s*<\/status>/.exec(block)?.[1] ?? '' })
+    const status = /<status>\s*([^<\s]+)\s*<\/status>/.exec(block)?.[1] ?? ''
+    // The last one: the command's own words, quoted before it, may say «exit code» too.
+    const code = [...(/<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1] ?? '').matchAll(/exit code (-?\d+)/gi)].pop()?.[1]
+
+    out.push(code === undefined ? { id, status } : { id, status, exitCode: Number(code) })
   }
 
   return out
 }
 
-/** How long a command says it waits: its sleeps, added up; undefined when it has none. */
-export function sleepMs(command: string): number | undefined {
-  let total = 0
-
-  for (const m of command.matchAll(
-    /\bStart-Sleep\b(?:\s+-(Seconds|Milliseconds|ms|s|m)\b)?\s+(\d+(?:\.\d+)?)/gi,
-  )) {
-    const unit = (m[1] ?? 's').toLowerCase()
-    const n = Number(m[2])
-
-    total += unit === 'milliseconds' || unit === 'ms' || unit === 'm' ? n : n * 1000
-  }
-
-  for (const m of command.matchAll(/(?:^|[\s;&|(])sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?=$|[\s;&|)])/g)) {
-    const unit = m[2] ?? ''
-    const factor = unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : unit === 'd' ? 86_400_000 : 1000
-
-    total += Number(m[1]) * factor
-  }
-
-  for (const m of command.matchAll(/\btimeout\s+\/t\s+(\d+)/gi)) total += Number(m[1]) * 1000
-
-  return total > 0 ? Math.round(total) : undefined
-}
-
 // ---------------------------------------------------------------- durations kept across sessions
 
+/** The name a duration is kept under: a fingerprint of the whole text, not its words. */
 export function historyKey(kind: 'cmd' | 'wf', text: string): string {
-  return `${kind}:${text.replace(/\s+/g, ' ').trim().slice(0, 200)}`
+  return `${kind}#${sha256(text.replace(/\s+/g, ' ').trim())}`
+}
+
+/** The history without the entries of 0.6.0 and before, which held commands as written. */
+export function onlyFingerprints(h: History): History {
+  return Object.fromEntries(Object.entries(h).filter(([key]) => /^(?:cmd|wf)#[0-9a-f]{64}$/.test(key)))
 }
 
 /** The middle of the earlier runs' durations, or undefined when it never ran. */
@@ -193,12 +207,6 @@ export function remember(h: History, key: string, ms: number): History {
 
 // ---------------------------------------------------------------- figures
 
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-
-  return flat.length > max ? `${flat.slice(0, Math.max(1, max - 1))}…` : flat
-}
-
 /** `m:ss`, or `h:mm:ss` past the hour. */
 export function clock(ms: number, round: (x: number) => number = Math.floor): string {
   const s = Math.max(0, round(ms / 1000))
@@ -221,11 +229,16 @@ function tokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`
 }
 
+/** The phase an agent said it runs in; an empty one counts as unknown. */
+function phaseOf(a: TrackedAgent): string | undefined {
+  return a.phase === undefined || a.phase.trim() === '' ? undefined : a.phase
+}
+
 /** The phase the run has reached: the furthest one any of its agents runs or ran in. */
 function currentPhase(w: TrackedWorkflow): string | undefined {
   const seen = Object.values(w.agents)
-    .map(a => a.phase)
-    .filter((p): p is string => typeof p === 'string' && p !== '')
+    .map(phaseOf)
+    .filter((p): p is string => p !== undefined)
 
   if (seen.length === 0) return undefined
 
@@ -259,7 +272,7 @@ export function workflowProgress(w: TrackedWorkflow): WorkflowProgress {
   if (n === 0) return { phaseIndex, done, started, changedAt }
 
   const index = Math.max(0, phaseIndex)
-  const isAnyPlaced = agents.some(a => a.phase !== undefined)
+  const isAnyPlaced = agents.some(a => w.phases.includes(phaseOf(a) ?? ''))
   const here = isAnyPlaced ? agents.filter(a => a.phase === w.phases[index]) : agents
   const share = here.length === 0 ? 0 : here.filter(a => a.isDone).length / here.length
 
@@ -285,7 +298,7 @@ function workflowLeft(w: TrackedWorkflow, p: WorkflowProgress, now: number): num
 
 export type Pill = {
   key: string
-  kind: 'workflow' | 'command' | 'agent' | 'other' | 'done'
+  kind: 'workflow' | 'command' | 'agent' | 'other' | 'done' | 'failed' | 'limit'
   /** When the work started: pills keep that order, so they never jump. */
   start: number
   name: string
@@ -298,6 +311,11 @@ export type Pill = {
   /** What pointing at the pill shows. */
   detail: string
   isDone?: boolean
+  isFailed?: boolean
+  /** Time left as a number, when there is a countdown. */
+  leftMs?: number
+  /** How near a limit is: quiet, from 80%, from 95%. */
+  tone?: 'calm' | 'warn' | 'alert'
 }
 
 function workflowPill(w: TrackedWorkflow, now: number): Pill {
@@ -335,6 +353,7 @@ function workflowPill(w: TrackedWorkflow, now: number): Pill {
     ...(fraction === undefined ? {} : { fraction, percent: `${Math.floor(fraction * 100)}%` }),
     time,
     isCountdown,
+    ...(isCountdown && left !== undefined ? { leftMs: left } : {}),
     detail: detail.join(' · '),
   }
 }
@@ -378,6 +397,7 @@ function shellPill(s: TrackedShell, now: number): Pill {
     percent: `${Math.floor(fraction * 100)}%`,
     time: `${s.expectedFrom === 'history' ? '~' : ''}${clock(left, Math.ceil)}`,
     isCountdown: true,
+    leftMs: left,
   }
 }
 
@@ -391,7 +411,7 @@ function agentPill(a: LiveAgent, now: number): Pill {
     kind: 'agent',
     start: a.startTime,
     name: clip(a.description, NAME_MAX),
-    time: clock(now - a.startTime),
+    time: since(a.isExactStart !== false, now - a.startTime),
     isCountdown: false,
     detail: [doing, a.tokenCount > 0 ? `${tokens(a.tokenCount)} tokens` : 'starting']
       .filter((x): x is string => x !== undefined)
@@ -402,14 +422,23 @@ function agentPill(a: LiveAgent, now: number): Pill {
 function donePill(f: FinishedPill): Pill {
   return {
     key: f.key,
-    kind: 'done',
+    kind: f.isFailed === true ? 'failed' : 'done',
     start: f.start,
     name: f.name,
-    time: 'done',
-    isCountdown: false,
-    detail: 'finished',
-    isDone: true,
+    ...(f.isFailed === true
+      ? {
+          time: 'failed',
+          isCountdown: false,
+          detail: f.exitCode === undefined ? 'failed' : `failed · exit code ${f.exitCode}`,
+          isFailed: true,
+        }
+      : { time: 'done', isCountdown: false, detail: 'finished', isDone: true }),
   }
+}
+
+/** Whether an ended pill still shows: a moment when it went well, longer when it failed. */
+function isFresh(f: FinishedPill, now: number): boolean {
+  return now - f.at < (f.isFailed === true ? FAILED_MS : DONE_MS)
 }
 
 /**
@@ -421,17 +450,99 @@ export function buildPills(l: Work, lv: Live, now: number): Pill[] {
     ...l.workflows.map(w => workflowPill(w, now)),
     ...lv.agents.map(a => agentPill(a, now)),
     ...l.shells.map(s => shellPill(s, now)),
-    ...(l.finished ?? []).filter(f => now - f.at < DONE_MS).map(donePill),
+    ...(l.finished ?? []).filter(f => isFresh(f, now)).map(donePill),
   ]
 
   return pills.sort((a, b) => a.start - b.start)
+}
+
+const LIMIT_NAMES = {
+  five_hour: { short: '5h limit', long: '5-hour limit' },
+  seven_day: { short: 'week limit', long: 'weekly limit' },
+} as const
+
+/** The limits' pills: `auto` shows them while work runs, and at any time from 80% used. */
+export function limitPills(l: Limits, mode: LimitsMode, isBusy: boolean, now: number): Pill[] {
+  if (mode === 'off') return []
+
+  const out = runsOutAt(l, now)
+
+  return liveWindows(l, now)
+    .filter(w => mode === 'on' || isBusy || w.percentUsed >= WARN_AT)
+    .map(w => {
+      const { short, long } = LIMIT_NAMES[w.kind]
+      const percent = `${Math.floor(w.percentUsed)}%`
+      const left = w.resetsAt === undefined ? undefined : until(w.resetsAt - now)
+      const detail = [`${long}: ${percent} used`]
+
+      if (left !== undefined) detail.push(`resets in ${left}`)
+      if (w.kind === 'five_hour' && out !== undefined && w.percentUsed < 100) {
+        detail.push(`at this pace it runs out in ~${until(out - now)} (estimate)`)
+      }
+
+      return {
+        key: `l-${w.kind}`,
+        kind: 'limit' as const,
+        start: 0,
+        name: short,
+        fraction: Math.max(0, Math.min(1, w.percentUsed / 100)),
+        percent,
+        time: left ?? '',
+        isCountdown: false,
+        detail: detail.join(' · '),
+        tone: w.percentUsed >= ALERT_AT ? ('alert' as const) : w.percentUsed >= WARN_AT ? ('warn' as const) : ('calm' as const),
+      }
+    })
+}
+
+/** Says, in the detail of work that ends after the 5-hour limit does, that the limit comes first. */
+export function withLimitWarning(pills: readonly Pill[], l: Limits, now: number): Pill[] {
+  const out = runsOutAt(l, now)
+
+  return pills.map(p =>
+    out === undefined || p.leftMs === undefined || now + p.leftMs <= out
+      ? p
+      : {
+          ...p,
+          detail:
+            out <= now
+              ? `${p.detail} · 5h limit reached`
+              : `${p.detail} · the 5h limit may run out first, in ~${until(out - now)} (estimate)`,
+        },
+  )
+}
+
+/**
+ * A row of work, then limits. Work comes first: a quiet limit gives up its
+ * place, the weekly one before the other, when some work would not show.
+ */
+export function fitRow(
+  pills: readonly Pill[],
+  limitsShown: readonly Pill[],
+  budget: number,
+  widthOf: (p: Pill) => number,
+  gap: number,
+  moreWidth: number,
+): { shown: Pill[]; hidden: Pill[] } {
+  let kept = [...limitsShown]
+
+  for (;;) {
+    const room = kept.reduce((sum, p) => sum + widthOf(p) + gap, 0)
+    const { shown, hidden } = fitPills(pills, budget - room, widthOf, gap, moreWidth)
+    const used = shown.reduce((sum, p) => sum + widthOf(p) + gap, room - gap)
+    const calm = kept.map(p => p.tone).lastIndexOf('calm')
+
+    if (calm < 0 || (hidden.length === 0 && used <= budget)) return { shown: [...shown, ...kept], hidden }
+
+    kept = kept.filter((_, i) => i !== calm)
+  }
 }
 
 /** Cells a pill takes on the terminal: its words, its bar or glyph, the gap. */
 export function cellWidth(p: Pill): number {
   const percent = p.percent === undefined ? 0 : p.percent.length + 1
 
-  return 7 + p.name.length + percent + 1 + p.time.length
+  return 7 + cells(p.name) + percent + 1 + cells(p.time)
 }
 
 /**
@@ -462,30 +573,21 @@ export function fitPills(
 }
 
 /** The pills as one line of text: a bar or a turning glyph, the name, the figures. */
-export function statusText(pills: readonly Pill[], now: number): string | undefined {
-  if (pills.length === 0) return undefined
+export function statusText(pills: readonly Pill[], now: number, limitsShown: readonly Pill[] = []): string | undefined {
+  if (pills.length + limitsShown.length === 0) return undefined
 
-  const frame = ['◐', '◓', '◑', '◒'][Math.floor(now / 1000) % 4] ?? '◐'
-  const words: string[] = []
-
-  for (const p of pills) {
-    const word =
-      p.isDone === true
-        ? `✓ ${p.name} done`
+  const frame = FRAMES[Math.floor(now / 1000) % 4] ?? '◐'
+  const word = (p: Pill) =>
+    p.isDone === true
+      ? `✓ ${p.name} done`
+      : p.isFailed === true
+        ? `✗ ${p.name} failed`
         : p.fraction === undefined
           ? `${frame} ${p.name} ${p.time}`
-          : `${p.name} ${textBar(p.fraction)} ${p.percent ?? ''} ${p.time}`.replace(/\s+/g, ' ')
-    const used = words.join('   ·   ').length
+          : `${p.name} ${textBar(p.fraction)} ${p.percent ?? ''} ${p.time}`.replace(/\s+/g, ' ').trim()
+  const { shown, hidden } = fitRow(pills, limitsShown, 120, p => cells(word(p)), 7, 3)
 
-    if (words.length > 0 && used + word.length > 110) {
-      words.push(`+${pills.length - words.length}`)
-      break
-    }
-
-    words.push(word)
-  }
-
-  return words.join('   ·   ')
+  return [...shown.map(word), ...(hidden.length === 0 ? [] : [`+${hidden.length}`])].join('   ·   ')
 }
 
 /** A text bar for the terminal, which draws no fill: ▰▰▰▱▱▱. */
@@ -518,22 +620,25 @@ const SVG_STYLE =
   '<style>' +
   '.bg{fill:none}.bd{fill:none;stroke:#d9d7cf}.tx{fill:#1f1e1d}.dim{fill:#6f6d67}.acc{fill:#c4623f}' +
   '.okbg{fill:#e3f3e9}.okbd{fill:none;stroke:#2f9e5b}.ok{fill:#2f9e5b}' +
+  '.nobg{fill:#fbe6e3}.nobd{fill:none;stroke:#c5352b}.no{fill:#b3271e}.wrbd{fill:none;stroke:#e08a00}.wr{fill:#8f5600}' +
   '@media (prefers-color-scheme: dark){.bd{stroke:#4a4944}.tx{fill:#ecebe6}.dim{fill:#a3a19a}' +
-  '.acc{fill:#e5876a}.okbg{fill:#1f3a2a}.okbd{stroke:#3fb96f}.ok{fill:#3fb96f}}' +
+  '.acc{fill:#e5876a}.okbg{fill:#1f3a2a}.okbd{stroke:#3fb96f}.ok{fill:#3fb96f}' +
+  '.nobg{fill:#3f1f1c}.nobd{stroke:#ef6b60}.no{fill:#ff938a}.wrbd{stroke:#d98f1f}.wr{fill:#f2b552}}' +
   'text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12.5px}' +
   '.b{font-weight:600}.n{font-variant-numeric:tabular-nums}' +
   '</style>'
 
 function esc(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  return printable(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 /** About how wide a text is at 12.5px in the system font, a little generous so nothing is cut. */
 export function textWidth(text: string, isBold = false, font = 12.5): number {
   let w = 0
 
-  for (const c of text) {
-    if (/[ilIj.,:;!|'’ ]/.test(c)) w += 3.7
+  for (const c of characters(text)) {
+    if (isWide(c)) w += 12.8
+    else if (/[ilIj.,:;!|'’ ]/.test(c)) w += 3.7
     else if (/[mwMW@%]/.test(c)) w += 10.4
     else if (/[0-9~+]/.test(c)) w += 7.3
     else if (/[A-Z]/.test(c)) w += 8.3
@@ -543,13 +648,20 @@ export function textWidth(text: string, isBold = false, font = 12.5): number {
   return Math.ceil((isBold ? w * 1.07 : w) * (font / 12.5))
 }
 
+/** How each tone looks: fill, border and time on the desktop, colour on the terminal. */
+const TONES = {
+  calm: { fill: GREY, border: 'bd', text: 'dim n', term: undefined },
+  warn: { fill: AMBER, border: 'wrbd', text: 'wr n', term: 'warning' },
+  alert: { fill: RED, border: 'nobd', text: 'no n', term: 'error' },
+} as const
+
 /** The words of a pill, left to right, with where each goes. */
 function pillWords(
   p: Pill,
   size: PillSize,
 ): { words: Array<{ text: string; cls: string; x: number }>; width: number } {
   const k = size.font / 12.5
-  const marks = p.isDone === true || p.fraction === undefined ? Math.round(14 * k) : 0
+  const marks = p.isDone === true || p.isFailed === true || p.fraction === undefined ? Math.round(14 * k) : 0
   const words: Array<{ text: string; cls: string; x: number }> = []
   let x = size.pad + marks
 
@@ -561,8 +673,12 @@ function pillWords(
     x += textWidth(p.percent, false, size.font) + Math.round(8 * k)
   }
 
-  words.push({ text: p.time, cls: p.isDone === true ? 'ok b' : 'acc n', x })
-  x += textWidth(p.time, false, size.font)
+  if (p.time === '') return { words, width: Math.ceil(x - Math.round(8 * k) + size.pad) }
+
+  const cls = p.isDone === true ? 'ok b' : p.isFailed === true ? 'no b' : p.tone === undefined ? 'acc n' : TONES[p.tone].text
+
+  words.push({ text: p.time, cls, x })
+  x += textWidth(p.time, p.isFailed === true, size.font)
 
   return { words, width: Math.ceil(x + size.pad) }
 }
@@ -578,6 +694,8 @@ export function pillSvg(p: Pill, size: PillSize = BAND_SIZE): string {
   const h = size.h
   const k = size.font / 12.5
   const isDone = p.isDone === true
+  const isFailed = p.isFailed === true
+  const tone = p.tone === undefined ? undefined : TONES[p.tone]
   // Ids of its own, in case a surface ever draws the pictures in one page.
   const id = p.key.replace(/[^A-Za-z0-9_-]/g, '_')
   const shape = `x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${(h - 1) / 2}"`
@@ -589,14 +707,14 @@ export function pillSvg(p: Pill, size: PillSize = BAND_SIZE): string {
     `<linearGradient id="g-${id}" x1="0" x2="1"><stop offset="0" stop-color="${ORANGE}" stop-opacity="0"/>` +
       `<stop offset="0.5" stop-color="${ORANGE}" stop-opacity="0.38"/><stop offset="1" stop-color="${ORANGE}" stop-opacity="0"/></linearGradient>`,
     '</defs>',
-    `<rect class="${isDone ? 'okbg' : 'bg'}" ${shape}/>`,
+    `<rect class="${isDone ? 'okbg' : isFailed ? 'nobg' : 'bg'}" ${shape}/>`,
   ]
 
-  if (!isDone && p.fraction !== undefined) {
+  if (!isDone && !isFailed && p.fraction !== undefined) {
     const fill = Math.max(0, Math.min(1, p.fraction)) * w
 
-    parts.push(`<rect clip-path="url(#k-${id})" x="0" y="0" width="${fill.toFixed(1)}" height="${h}" fill="${ORANGE}" fill-opacity="0.3"/>`)
-  } else if (!isDone) {
+    parts.push(`<rect clip-path="url(#k-${id})" x="0" y="0" width="${fill.toFixed(1)}" height="${h}" fill="${tone?.fill ?? ORANGE}" fill-opacity="0.3"/>`)
+  } else if (!isDone && !isFailed) {
     const band = Math.round(w * 0.45)
 
     parts.push(
@@ -607,9 +725,10 @@ export function pillSvg(p: Pill, size: PillSize = BAND_SIZE): string {
     )
   }
 
-  parts.push(`<rect class="${isDone ? 'okbd' : 'bd'}" ${shape}/>`)
+  parts.push(`<rect class="${isDone ? 'okbd' : isFailed ? 'nobd' : (tone?.border ?? 'bd')}" ${shape}/>`)
 
   if (isDone) parts.push(`<text x="${size.pad}" y="${size.base}" class="ok b">✓</text>`)
+  if (isFailed) parts.push(`<text x="${size.pad}" y="${size.base}" class="no b">✗</text>`)
 
   for (const word of words) {
     parts.push(`<text x="${word.x}" y="${size.base}" class="${word.cls}">${esc(word.text)}</text>`)
@@ -622,7 +741,7 @@ export function pillSvg(p: Pill, size: PillSize = BAND_SIZE): string {
 
 /** What a pill says, read out where its picture cannot be seen. */
 export function pillAlt(p: Pill): string {
-  return [p.name, p.percent, p.time].filter((x): x is string => x !== undefined).join(' · ')
+  return [p.name, p.percent, p.time].filter((x): x is string => x !== undefined && x !== '').join(' · ')
 }
 
 /** The «+N» pill: dashed, quiet. */
@@ -638,6 +757,14 @@ export function moreSvg(count: number, size: PillSize = BAND_SIZE): { source: st
       `<rect class="bd" x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${(h - 1) / 2}" stroke-dasharray="3 3"/>` +
       `<text x="${size.pad}" y="${size.base}" class="dim n">${text}</text></svg>`,
   }
+}
+
+/** A pill's colour on the terminal, from the theme. */
+function termColor(p: Pill) {
+  if (p.isDone === true) return 'success'
+  if (p.isFailed === true) return 'error'
+
+  return p.tone === undefined ? 'claude' : TONES[p.tone].term
 }
 
 // ---------------------------------------------------------------- the tracker
@@ -663,13 +790,46 @@ export function dropTasks(t: Work, ended: ReadonlySet<string>): Work {
     workflows: t.workflows.filter(w => w.taskId === undefined || !ended.has(w.taskId)),
     shells: t.shells.filter(s => !ended.has(s.id)),
     others: t.others.filter(o => !ended.has(o.id)),
+    gone: (t.gone ?? []).filter(g => !ended.has(g.shell?.id ?? g.workflow?.taskId ?? '')),
   }
 }
 
 function withFinished(t: Work, more: readonly FinishedPill[], now: number): Work {
-  const keep = (t.finished ?? []).filter(f => now - f.at < DONE_MS && !more.some(m => m.key === f.key))
+  const keep = (t.finished ?? []).filter(f => isFresh(f, now) && !more.some(m => m.key === f.key))
 
   return { ...t, finished: [...keep, ...more] }
+}
+
+/**
+ * Makes one of the two entries a workflow can have: the one its agents made
+ * (a run id, no task id) and the one the session's list made (a task id, no
+ * agents). Paired in the order they started.
+ */
+function joinWorkflows(workflows: readonly TrackedWorkflow[]): TrackedWorkflow[] {
+  const byStart = (a: TrackedWorkflow, b: TrackedWorkflow) => a.startedAt - b.startedAt
+  const spawned = workflows.filter(w => w.taskId === undefined).sort(byStart)
+  const fromList = workflows
+    .filter(w => w.taskId !== undefined && w.taskId === w.runId && Object.keys(w.agents).length === 0)
+    .sort(byStart)
+  const joined = new Map<TrackedWorkflow, TrackedWorkflow>()
+  const gone = new Set<TrackedWorkflow>()
+
+  for (const [i, w] of spawned.entries()) {
+    const other = fromList[i]
+
+    if (other === undefined) break
+
+    gone.add(other)
+    joined.set(w, {
+      ...w,
+      ...(other.taskId === undefined ? {} : { taskId: other.taskId }),
+      name: other.name,
+      startedAt: Math.min(w.startedAt, other.startedAt),
+      isExactStart: w.isExactStart && w.startedAt <= other.startedAt,
+    })
+  }
+
+  return workflows.filter(w => !gone.has(w)).map(w => joined.get(w) ?? w)
 }
 
 /** Brings the tracker in line with the session's own list of background work. */
@@ -715,7 +875,14 @@ export function reconcile(t: Work, listed: readonly ListedTask[], now: number): 
       startedAt: t.others.find(o => o.id === x.id)?.startedAt ?? now,
     }))
 
-  return { ...t, workflows, shells, others }
+  // The notification of an end often comes after the list has dropped the task.
+  const gone: GoneTask[] = [
+    ...(t.gone ?? []).filter(g => now - g.at < GONE_MS),
+    ...t.shells.filter(s => !ids.has(s.id)).map(shell => ({ at: now, shell })),
+    ...t.workflows.filter(w => w.taskId !== undefined && !ids.has(w.taskId)).map(workflow => ({ at: now, workflow })),
+  ].slice(-20)
+
+  return { ...t, workflows: joinWorkflows(workflows), shells, others, gone }
 }
 
 function joinPath(dir: string, name: string): string {
@@ -737,6 +904,8 @@ let hintDrawnAt = 0
 let isBandCollapsed = false
 /** Since when something has been running, 0 while nothing is. */
 let busySince = 0
+/** What the limits' pills last said, so an idle row is drawn again only when it changes. */
+let limitsSaid = ''
 /** How many times each workflow agent's meta file was looked for. */
 const metaTries = new Map<string, number>()
 
@@ -768,6 +937,8 @@ async function refresh($: Dollar): Promise<void> {
     listed = []
   }
 
+  const now = await $.clock.now()
+  const before = await read($, live)
   const inWorkflows = new Set(l.workflows.flatMap(w => Object.keys(w.agents)))
   const agents: LiveAgent[] = listed
     .filter(
@@ -776,23 +947,33 @@ async function refresh($: Dollar): Promise<void> {
         (a.taskStatus === 'running' || a.taskStatus === 'pending') &&
         !inWorkflows.has(a.id),
     )
-    .map(a => ({
-      id: a.id,
-      description: a.description || a.type,
-      label: typeof a.label === 'string' ? a.label : '',
-      startTime: typeof a.startTime === 'number' ? a.startTime : 0,
-      tokenCount: typeof a.tokenCount === 'number' ? a.tokenCount : 0,
-      tokenSamples: Array.isArray(a.tokenSamples) ? a.tokenSamples.slice(-16) : [],
-    }))
-  const now = await $.clock.now()
-  const before = await read($, live)
+    .map(a => {
+      const isKnown = typeof a.startTime === 'number' && a.startTime > 0
+      const had = before.agents.find(x => x.id === a.id)
 
-  // An agent that left the running list having completed turns green for a moment.
+      return {
+        id: a.id,
+        description: a.description || a.type,
+        label: typeof a.label === 'string' ? a.label : '',
+        // No start given: from when the mod first saw it, and the time says «≥».
+        startTime: isKnown ? (a.startTime as number) : (had?.startTime ?? now),
+        ...(isKnown ? {} : { isExactStart: false }),
+        tokenCount: typeof a.tokenCount === 'number' ? a.tokenCount : 0,
+        tokenSamples: Array.isArray(a.tokenSamples) ? a.tokenSamples.slice(-16) : [],
+      }
+    })
+
+  // An agent that left the running list turns green for a moment, or red when it failed.
   const running = new Set(agents.map(a => a.id))
   const justDone: FinishedPill[] = before.agents
-    .filter(a => !running.has(a.id) && listed.some(x => x.id === a.id && x.taskStatus === 'completed'))
-    .map(a => ({ key: `a-${a.id}`, name: clip(a.description, NAME_MAX), start: a.startTime, at: now }))
-  const finished = (l.finished ?? []).filter(f => now - f.at < DONE_MS)
+    .filter(a => !running.has(a.id))
+    .flatMap(a => {
+      const status: string | undefined = listed.find(x => x.id === a.id)?.taskStatus
+      const pill = { key: `a-${a.id}`, name: clip(a.description, NAME_MAX), start: a.startTime, at: now }
+
+      return status === 'completed' ? [pill] : status === 'failed' ? [{ ...pill, isFailed: true }] : []
+    })
+  const finished = (l.finished ?? []).filter(f => isFresh(f, now))
   const isStale = finished.length !== (l.finished ?? []).length
 
   // A workflow's fill never goes back when new agents join its phase.
@@ -818,19 +999,27 @@ async function refresh($: Dollar): Promise<void> {
   const isBusy =
     l.workflows.length + l.shells.length + agents.length + finished.length + justDone.length > 0
 
-  // The clock only runs while something shows: an idle band is never drawn again.
-  if (isBusy || before.agents.length > 0 || before.now === 0) {
+  const plan = await read($, limits)
+  const shownLimits = limitPills(plan, await read($, limitsMode), isBusy, now)
+  const said = shownLimits.map(p => `${pillAlt(p)} ${p.tone ?? ''}`).join('|')
+  const isShowing = isBusy || shownLimits.length > 0
+
+  // The clock only runs while work does: an idle band is drawn again only when
+  // a limit's pill has something new to say.
+  if (isBusy || before.agents.length > 0 || before.now === 0 || said !== limitsSaid) {
+    limitsSaid = said
     await update($, live, () => ({ now, agents }))
   }
 
-  busySince = isBusy ? (busySince === 0 ? now : busySince) : 0
+  busySince = isShowing ? (busySince === 0 ? now : busySince) : 0
 
   const where = await read($, place)
+  // Drawn at the last clock written, which stands still while only a limit shows.
   const isShown =
-    where === 'above' ? !isBandCollapsed && now - bandDrawnAt < 3000 : now - hintDrawnAt < 3000
+    where === 'above' ? !isBandCollapsed && before.now - bandDrawnAt < 3000 : before.now - hintDrawnAt < 3000
   const text =
-    isBusy && !isShown && now - busySince >= STATUS_GRACE_MS
-      ? statusText(buildPills(l, { now, agents }, now), now)
+    isShowing && !isShown && now - busySince >= STATUS_GRACE_MS
+      ? statusText(buildPills(l, { now, agents }, now), now, shownLimits)
       : undefined
 
   if (!hasShownStatus || text !== shownStatus) {
@@ -851,15 +1040,18 @@ async function fillPhases($: Dollar): Promise<void> {
     for (const [agentId, a] of Object.entries(w.agents)) {
       const tries = metaTries.get(agentId) ?? 0
 
-      if (a.phase !== undefined || tries >= 6 || found.length >= 12) continue
+      if (phaseOf(a) !== undefined || tries >= 6 || found.length >= 12) continue
 
       metaTries.set(agentId, tries + 1)
 
       try {
         const text = await $.fs.read(joinPath(w.transcriptDir, `agent-${agentId}.meta.json`))
         const meta = JSON.parse(text) as { workflowPhase?: unknown; description?: unknown }
-        const phase = typeof meta.workflowPhase === 'string' ? meta.workflowPhase : ''
+        const phase = typeof meta.workflowPhase === 'string' ? meta.workflowPhase.trim() : ''
         const label = typeof meta.description === 'string' ? meta.description : undefined
+
+        // No phase in it: still unknown, and looked at again for a while.
+        if (phase === '') continue
 
         found.push(label === undefined ? { runId: w.runId, agentId, phase } : { runId: w.runId, agentId, phase, label })
       } catch {
@@ -927,17 +1119,60 @@ function soon($: Dollar): void {
   void tick($)
 }
 
+/** Takes the plan's limits as Claude Code last read them. */
+async function readLimits($: Dollar, readings: Parameters<typeof takeLimits>[1]): Promise<void> {
+  const now = await $.clock.now()
+
+  await update($, limits, l => takeLimits(l, readings, now))
+}
+
+/** What the row shows now: the work, and the limits. */
+async function row($: Dollar): Promise<{ now: number; pills: Pill[]; limitsShown: Pill[] }> {
+  const l = await read($, work)
+  const lv = await read($, live)
+  const plan = await read($, limits)
+  const mode = await read($, limitsMode)
+  const now = lv.now > 0 ? lv.now : await $.clock.now()
+  const pills = buildPills(l, lv, now)
+
+  return {
+    now,
+    pills: mode === 'off' ? pills : withLimitWarning(pills, plan, now),
+    limitsShown: limitPills(plan, mode, pills.length > 0, now),
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
 
     try {
+      // Up to 0.6.0 the history held commands as written: those entries go.
+      const old = await readHistory($)
+      const clean = onlyFingerprints(old)
+
+      if (Object.keys(clean).length < Object.keys(old).length) await $.store.set(HISTORY_KEY, clean)
+    } catch {
+      // Tried again at the next session.
+    }
+
+    try {
+      await readLimits($, (await $.session.usage()).rateLimits)
+    } catch {
+      // No figures yet: session.measure brings them.
+    }
+
+    try {
+      const mode = await $.store.get(LIMITS_KEY)
+
+      await update($, limitsMode, () => (mode === 'on' || mode === 'off' ? mode : 'auto'))
+
       const kept = await $.store.get(PLACE_KEY)
 
       await update($, place, () => (kept === 'below' ? 'below' : 'above'))
       await $.command.register({
         name: 'pills',
-        description: 'Background pills above or below the message box: /pills above, /pills below',
+        description: 'Background pills: /pills above, /pills below, /pills limits on | off | auto',
       })
     } catch {
       // The pills stay above; the command can be missing.
@@ -948,6 +1183,18 @@ export const register: Register = on => {
     soon($)
 
     return started
+  })
+
+  // The limits moved: Claude Code says so after a response.
+  on('session.measure', async ($, e, next) => {
+    try {
+      await readLimits($, e.rateLimits)
+      soon($)
+    } catch {
+      // The next reading comes with the next response.
+    }
+
+    return next(e)
   })
 
   on('session.end', async ($, e, next) => {
@@ -964,12 +1211,9 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || (await read($, place)) !== 'above') return next(e)
 
-    const l = await read($, work)
-    const lv = await read($, live)
-    const now = lv.now > 0 ? lv.now : await $.clock.now()
-    const pills = buildPills(l, lv, now)
+    const { now, pills, limitsShown } = await row($)
 
-    if (pills.length === 0) return next(e)
+    if (pills.length + limitsShown.length === 0) return next(e)
 
     isBandCollapsed = e.props.isCollapsed
     bandDrawnAt = now
@@ -977,22 +1221,22 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { Box, Text } = table
     const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
-    const frame = ['◐', '◓', '◑', '◒'][Math.floor(now / 1000) % 4] ?? '◐'
+    const frame = FRAMES[Math.floor(now / 1000) % 4] ?? '◐'
 
     // The terminal: no pictures, so a text bar or a turning glyph.
     if (Svg === undefined) {
-      const { shown, hidden } = fitPills(pills, Math.max(20, e.props.bodyColumns), cellWidth, 2, 4)
+      const { shown, hidden } = fitRow(pills, limitsShown, Math.max(20, e.props.bodyColumns), cellWidth, 2, 4)
 
       return (
         <Box flexDirection="row" flexWrap="nowrap" overflow="hidden" gap={2}>
           {shown.map(p => (
             <Box key={p.key} flexShrink={0} flexDirection="row" gap={1}>
-              <Text color={p.isDone === true ? 'success' : 'claude'}>
-                {p.isDone === true ? '✓' : p.fraction === undefined ? frame : textBar(p.fraction)}
+              <Text color={termColor(p)}>
+                {p.isDone === true ? '✓' : p.isFailed === true ? '✗' : p.fraction === undefined ? frame : textBar(p.fraction)}
               </Text>
               <Text bold>{p.name}</Text>
               {p.percent === undefined ? null : <Text>{p.percent}</Text>}
-              <Text color={p.isDone === true ? 'success' : 'claude'}>{p.time}</Text>
+              {p.time === '' ? null : <Text color={termColor(p)}>{p.time}</Text>}
             </Box>
           ))}
           {hidden.length === 0 ? null : <Text dimColor>{`+${hidden.length}`}</Text>}
@@ -1001,7 +1245,7 @@ export const register: Register = on => {
     }
 
     // About 8 pixels to a cell of the band, the desktop's own measure.
-    const { shown, hidden } = fitPills(pills, Math.max(160, e.props.bodyColumns * 8), pillPixels, PILL_GAP, 44)
+    const { shown, hidden } = fitRow(pills, limitsShown, Math.max(160, e.props.bodyColumns * 8), pillPixels, PILL_GAP, 44)
     const more = hidden.length === 0 ? undefined : moreSvg(hidden.length)
 
     return (
@@ -1033,20 +1277,17 @@ export const register: Register = on => {
   // The hint line under the message box: the pills as pictures, after the
   // engine's own hint. The terminal keeps its line: the status line says it.
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    const l = await read($, work)
-    const lv = await read($, live)
-    const now = lv.now > 0 ? lv.now : await $.clock.now()
-    const pills = buildPills(l, lv, now)
+    const { now, pills, limitsShown } = await row($)
     const table = $.ui.resolve(e)
     const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
 
-    if (pills.length === 0 || Svg === undefined || (await read($, place)) !== 'below') return next(e)
+    if (pills.length + limitsShown.length === 0 || Svg === undefined || (await read($, place)) !== 'below') return next(e)
 
     hintDrawnAt = now
 
     const { Box, Text } = table
     const engine = await next(e)
-    const { shown, hidden } = fitPills(pills, 560, p => pillPixels(p, FOOTER_SIZE), PILL_GAP, 34)
+    const { shown, hidden } = fitRow(pills, limitsShown, 560, p => pillPixels(p, FOOTER_SIZE), PILL_GAP, 34)
     const more = hidden.length === 0 ? undefined : moreSvg(hidden.length, FOOTER_SIZE)
 
     return (
@@ -1076,9 +1317,10 @@ export const register: Register = on => {
     )
   })
 
-  // `/pills above`, `/pills below`: where the row sits, kept for later sessions.
+  // `/pills above`, `/pills below`: where the row sits; `/pills limits …`: when the
+  // limits show. Both kept for later sessions.
   on('command.run', { command: 'pills' }, async ($, e) => {
-    const word = e.args.trim().toLowerCase()
+    const word = e.args.trim().toLowerCase().replace(/\s+/g, ' ')
 
     if (word === 'above' || word === 'below') {
       await update($, place, () => word)
@@ -1091,10 +1333,33 @@ export const register: Register = on => {
       }
     }
 
+    const mode = /^limits(?:\s+(on|off|auto))?$/.exec(word)
+
+    if (mode !== null) {
+      const picked = mode[1] as LimitsMode | undefined
+
+      if (picked !== undefined) {
+        await update($, limitsMode, () => picked)
+        await $.store.set(LIMITS_KEY, picked).catch(() => undefined)
+        soon($)
+      }
+
+      const says = {
+        on: 'always show',
+        off: 'never show',
+        auto: 'show while work runs, and at any time from 80% used',
+      }[picked ?? (await read($, limitsMode))]
+
+      return {
+        text: `The 5-hour and weekly limits ${says}. Change it with /pills limits on, off or auto.`,
+        isTextDisplayOnly: true,
+      }
+    }
+
     const where = await read($, place)
 
     return {
-      text: `Background pills show ${where} the message box. Type /pills above or /pills below to move them.`,
+      text: `Background pills show ${where} the message box. Type /pills above or /pills below to move them, /pills limits on, off or auto for the plan limits.`,
       isTextDisplayOnly: true,
     }
   })
@@ -1137,7 +1402,8 @@ export const register: Register = on => {
 
       await update($, work, t =>
         withWorkflow(
-          t,
+          // The session's list may have named this run before its call answered.
+          { ...t, workflows: t.workflows.filter(w => w.taskId !== taskId || w.runId === runId) },
           runId,
           () => ({ runId, name, phases: [], startedAt: now, isExactStart: true, agents: {} }),
           w => ({
@@ -1273,7 +1539,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   // A background task's end reaches the session: its pill turns green if it
-  // ended well, then goes; how long it took is kept for the next run.
+  // ended well, red if it failed, then goes; how long it took is kept for the next run.
   on('prompt.submit', async ($, e, next) => {
     try {
       if (e.origin?.kind === 'task-notification') {
@@ -1286,23 +1552,31 @@ export const register: Register = on => {
           const done: FinishedPill[] = []
 
           for (const x of ended) {
-            if (x.status !== 'completed') continue
+            const isFailed = x.status === 'failed'
 
-            const shell = t.shells.find(s => s.id === x.id)
-            const run = t.workflows.find(w => w.taskId === x.id)
+            // Stopped on purpose: it goes, with no mark.
+            if (!isFailed && x.status !== 'completed') continue
+
+            const past = (t.gone ?? []).find(g => g.shell?.id === x.id || g.workflow?.taskId === x.id)
+            const shell = t.shells.find(s => s.id === x.id) ?? past?.shell
+            const run = t.workflows.find(w => w.taskId === x.id) ?? past?.workflow
+            const mark = isFailed
+              ? { at: now, isFailed, ...(x.exitCode === undefined ? {} : { exitCode: x.exitCode }) }
+              : { at: now }
+            const endedAt = past?.at ?? now
 
             if (shell !== undefined) {
-              done.push({ key: `c-${shell.id}`, name: clip(shell.command, NAME_MAX), start: shell.startedAt, at: now })
+              done.push({ key: `c-${shell.id}`, name: clip(shell.command, NAME_MAX), start: shell.startedAt, ...mark })
 
-              if (shell.isExactStart && sleepMs(shell.command) === undefined) {
-                durations.push([historyKey('cmd', shell.command), now - shell.startedAt])
+              if (!isFailed && shell.isExactStart && sleepMs(shell.command) === undefined) {
+                durations.push([historyKey('cmd', shell.command), endedAt - shell.startedAt])
               }
             }
 
             if (run !== undefined) {
-              done.push({ key: `w-${run.runId}`, name: clip(run.name, NAME_MAX), start: run.startedAt, at: now })
+              done.push({ key: `w-${run.runId}`, name: clip(run.name, NAME_MAX), start: run.startedAt, ...mark })
 
-              if (run.isExactStart) durations.push([historyKey('wf', run.name), now - run.startedAt])
+              if (!isFailed && run.isExactStart) durations.push([historyKey('wf', run.name), endedAt - run.startedAt])
             }
           }
 

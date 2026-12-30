@@ -1,12 +1,16 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { clock, endedTasks, sleepMs, textBar } from './register'
+import { sha256 } from './hash'
+import { NO_LIMITS, runsOutAt, takeLimits, until } from './limits'
+import { clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { cells, clip } from './text'
 
+type Reading = { kind: string; percentUsed: number; resetsAt?: string }
 type FakeAgent = { taskStatus: string } & Record<string, unknown>
 
 /** The world beneath the mod: the status line, the running agents, a store, a clock. */
-function harness(on: On, agents: FakeAgent[] = []) {
+function harness(on: On, agents: FakeAgent[] = [], rateLimits: Reading[] = []) {
   const lines: Array<string | undefined> = []
   const store = new Map<string, unknown>()
   let n = 0
@@ -24,6 +28,8 @@ function harness(on: On, agents: FakeAgent[] = []) {
     return { value: undefined }
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits } as never }))
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
   on('command.register', () => ({ value: { command: 'pills' } }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => ({
@@ -74,9 +80,9 @@ const RUN = {
   presentation: { isFullscreen: false, columns: 100 },
 } as const
 
-function ended(id: string) {
+function ended(id: string, status = 'completed', summary = '') {
   return {
-    text: `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>`,
+    text: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`,
     origin: { kind: 'task-notification' },
     wait: false,
   } as const
@@ -347,7 +353,7 @@ test('/pills below moves the row under the message box, /pills above brings it b
 
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
-  expect(told.text).toBe('Background pills show above the message box. Type /pills above or /pills below to move them.')
+  expect(told.text).toBe('Background pills show above the message box. Type /pills above or /pills below to move them, /pills limits on, off or auto for the plan limits.')
   await band.unmount()
   await hint.unmount()
 })
@@ -398,4 +404,336 @@ test('lengths read from commands, ends from notifications, clocks, text bars', (
   expect(clock(4_999)).toBe('0:04')
   expect(textBar(0.5)).toBe('▰▰▰▱▱▱')
   expect(textBar(0)).toBe('▱▱▱▱▱▱')
+})
+
+// ---------------------------------------------------------------- 0.7.0
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+/** A time that far from the harness's clock at its start, as Claude Code writes it. */
+const at = (ms: number) => new Date(1_000_000 + ms).toISOString()
+const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
+const background = (command: string) => ({ tool: 'Bash', command, run_in_background: true }) as const
+const measured = (rateLimits: Reading[]) =>
+  ({ context: { window: 200_000 }, rateLimits, changed: ['rateLimits'] }) as never
+
+test('1. the store keeps a fingerprint of a command, never its words, and drops the old entries', async ($, on) => {
+  const h = harness(on)
+  const secret = 'API_KEY=sk-secret-123 npm run deploy'
+
+  h.store.set('durations', { [`cmd:${secret}`]: [5000], 'wf:deliveries': [9000] })
+  await $.session.start(START)
+  expect(h.store.get('durations')).toEqual({})
+
+  await $.tool.call(background(secret))
+  await h.clock.advance(30_000)
+  await $.prompt.submit(ended('b1'))
+
+  const kept = h.store.get('durations') as Record<string, number[]>
+
+  expect(JSON.stringify(kept)).not.toContain('secret')
+  expect(Object.keys(kept).length).toBe(1)
+  expect(Object.keys(kept)[0]).toMatch(/^cmd#[0-9a-f]{64}$/)
+  expect(Object.values(kept)[0]).toEqual([30_000])
+  // The whole text counts, not its first 200 characters.
+  expect(historyKey('cmd', `${'x'.repeat(300)} one`)).not.toBe(historyKey('cmd', `${'x'.repeat(300)} two`))
+})
+
+test('2 and 3. a name with emoji or terminal codes still makes a picture', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call(background(`${'a'.repeat(22)}\u{1f600}bbbbb`))
+  await $.tool.call(background('echo \u001b[31mred\u001b[0m\u0007 && make'))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+
+  const drawn = await pictures(ui)
+
+  expect(drawn.map(x => x.alt)).toEqual([`${'a'.repeat(22)}… · 0:01`, 'echo red && make · 0:01'])
+  for (const x of drawn) {
+    expect(() => encodeURIComponent(x.source)).not.toThrow()
+    expect(x.source).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/)
+  }
+  await ui.unmount()
+})
+
+test('4. a command that waits and then works has no stated length: its earlier runs count', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call(background('sleep 5; npm run build'))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(40_000)
+  expect((await pictures(ui)).map(x => x.alt)).toEqual(['sleep 5; npm run build · 0:40'])
+
+  await $.prompt.submit(ended('b1'))
+  await h.clock.advance(3000)
+  await $.tool.call(background('sleep 5; npm run build'))
+  await h.clock.advance(10_000)
+  expect((await pictures(ui)).map(x => x.alt)).toEqual(['sleep 5; npm run build · 25% · ~0:30'])
+  await ui.unmount()
+})
+
+test('5. agents that name no phase still move the workflow', () => {
+  const run = (phase?: string) => ({
+    runId: 'r',
+    name: 'n',
+    phases: ['A', 'B'],
+    startedAt: 0,
+    isExactStart: true,
+    agents: {
+      a: { isDone: true, ...(phase === undefined ? {} : { phase }) },
+      b: { isDone: true, ...(phase === undefined ? {} : { phase }) },
+    },
+  })
+
+  expect(workflowProgress(run('')).fraction).toBe(0.5)
+  expect(workflowProgress(run()).fraction).toBe(0.5)
+  expect(workflowProgress(run('Not listed')).fraction).toBe(0.5)
+  expect(workflowProgress(run('B')).fraction).toBe(0.99)
+})
+
+test('6. a workflow known from its agents and from the session list is one', () => {
+  const spawned = {
+    runId: 'wf_1',
+    name: 'workflow',
+    phases: [],
+    startedAt: 1000,
+    isExactStart: true,
+    agents: { a1: { isDone: false } },
+  }
+  const listed = [{ id: 't1', type: 'workflow', description: 'd', name: 'deploy' }]
+  const once = reconcile({ workflows: [spawned], shells: [], others: [] }, listed, 2000)
+
+  expect(once.workflows.length).toBe(1)
+  expect(once.workflows[0]).toMatchObject({ runId: 'wf_1', taskId: 't1', name: 'deploy', startedAt: 1000 })
+  expect(reconcile(once, listed, 3000).workflows.length).toBe(1)
+
+  // The list came first, the agents after.
+  const first = reconcile({ workflows: [], shells: [], others: [] }, listed, 500)
+  const both = reconcile({ ...first, workflows: [...first.workflows, spawned] }, listed, 2000)
+
+  expect(both.workflows.length).toBe(1)
+  expect(both.workflows[0]).toMatchObject({ runId: 'wf_1', taskId: 't1', startedAt: 500, isExactStart: false })
+})
+
+test('7. Chinese, Japanese and emoji count double', () => {
+  expect(cells('abc')).toBe(3)
+  expect(cells('背景作業')).toBe(8)
+  expect(cells('한국어')).toBe(6)
+  expect(cells('\u{1f600}')).toBe(2)
+  expect(cells('\u{1f468}\u200d\u{1f469}\u200d\u{1f467}')).toBe(2)
+  expect(textWidth('背景作業を実行中')).toBeGreaterThan(8 * 12.5)
+  expect(cells(clip('背景作業を実行中です全部で十五', 24))).toBeLessThan(25)
+})
+
+test('8. an agent with no start time counts from when it was first seen', async ($, on) => {
+  const h = harness(on, [
+    { id: 'ag1', description: 'Find files', type: 'Explore', kind: 'local_agent', taskStatus: 'running', startTime: 0 },
+  ])
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(5000)
+  expect((await pictures(ui)).map(x => x.alt)).toEqual(['Find files · ≥ 0:05'])
+  await ui.unmount()
+})
+
+test('A. the limits show while work runs, and at any time from 80%', async ($, on) => {
+  const h = harness(on, [], [
+    { kind: 'five_hour', percentUsed: 42.5, resetsAt: at(2 * HOUR + 10 * MIN) },
+    { kind: 'seven_day', percentUsed: 18, resetsAt: at(76 * HOUR) },
+  ])
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+
+  await $.tool.call(background('make'))
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['make · 0:01', '5h limit · 42% · 2h 10m', 'week limit · 18% · 3d 4h'])
+
+  await $.prompt.submit(ended('b1'))
+  await h.clock.advance(3000)
+  expect(await alts()).toEqual([])
+
+  // From 80% the pill stays, orange, with nothing running; from 95% it is red.
+  await $.session.measure(
+    measured([
+      { kind: 'five_hour', percentUsed: 81, resetsAt: at(2 * HOUR) },
+      { kind: 'seven_day', percentUsed: 20, resetsAt: at(76 * HOUR) },
+    ]),
+  )
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['5h limit · 81% · 2h 0m'])
+  expect((await pictures(ui))[0]?.source).toContain('fill="#e08a00"')
+  // It is on screen: the status line does not say it again, however long it stays.
+  await h.clock.advance(5 * MIN)
+  expect(await alts()).toEqual(['5h limit · 81% · 1h 55m'])
+  expect(h.last()).toBe(undefined)
+
+  await $.session.measure(measured([{ kind: 'five_hour', percentUsed: 96, resetsAt: at(2 * HOUR) }]))
+  await h.clock.advance(1000)
+  expect((await pictures(ui))[0]?.source).toContain('fill="#d13c32"')
+
+  // Past its reset the figure is old: it goes.
+  await h.clock.advance(2 * HOUR)
+  expect(await alts()).toEqual([])
+  await ui.unmount()
+})
+
+test('A. no reading, no limit pill; /pills limits on, off, auto is kept', async ($, on) => {
+  const readings: Reading[] = []
+  const h = harness(on, [], readings)
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await $.command.run({ command: 'pills', args: 'limits on', ...RUN })
+  await h.clock.advance(1000)
+  expect(h.store.get('limits')).toBe('on')
+  expect(await alts()).toEqual([])
+
+  await $.session.measure(measured([{ kind: 'five_hour', percentUsed: 7 }]))
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['5h limit · 7%'])
+
+  await $.command.run({ command: 'pills', args: 'limits off', ...RUN })
+  await $.session.measure(measured([{ kind: 'five_hour', percentUsed: 99 }]))
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+
+  await $.command.run({ command: 'pills', args: 'limits auto', ...RUN })
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['5h limit · 99%'])
+
+  const told = await $.command.run({ command: 'pills', args: 'limits', ...RUN })
+
+  expect(told.text).toBe(
+    'The 5-hour and weekly limits show while work runs, and at any time from 80% used. Change it with /pills limits on, off or auto.',
+  )
+  await ui.unmount()
+})
+
+test('A. on the terminal a limit is a text bar, and work comes before a quiet limit', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(HOUR) }])
+
+  await $.session.start({ ...START, surface: 'terminal' })
+  await $.tool.call(background('make'))
+
+  const wide = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+  await h.clock.advance(1000)
+  expect(await wide.find({ type: 'Text', text: '5h limit' })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: '▰▰▰▱▱▱' })).toBeDefined()
+  await wide.unmount()
+
+  const narrow = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 30 } })
+
+  await h.clock.advance(1000)
+  expect(await narrow.find({ type: 'Text', text: 'make' })).toBeDefined()
+  expect(await narrow.find({ type: 'Text', text: '5h limit' })).toBeUndefined()
+  await narrow.unmount()
+})
+
+test('B. work that fails stays red with a ✗ for 30 seconds, and stopped work just goes', async ($, on) => {
+  const h = harness(on)
+
+  on('classic.Stop', () => ({}))
+  await $.session.start(START)
+  await $.tool.call(background('npm test'))
+  await $.tool.call(background('npm run dev'))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  // The turn ends first: the session's list has dropped the failed one already.
+  await $.classic.Stop({
+    stop_hook_active: false,
+    background_tasks: [{ id: 'b2', type: 'shell', status: 'running', description: 'dev', command: 'npm run dev' }],
+  })
+  await $.prompt.submit(ended('b1', 'failed', 'Background command "npm test" failed with exit code 3'))
+  await $.prompt.submit(ended('b2', 'killed'))
+  await h.clock.advance(25_000)
+
+  const [pill, ...others] = await pictures(ui)
+
+  expect(others).toEqual([])
+  expect(pill?.alt).toBe('npm test · failed')
+  expect(pill?.source).toContain('>✗</text>')
+  expect(await ui.find({ type: 'Text', text: 'failed · exit code 3' })).toBeDefined()
+  // A failed run says nothing about how long the command takes.
+  expect(h.store.get('durations')).toBe(undefined)
+
+  await h.clock.advance(6000)
+  expect(await pictures(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('C. work that would end after the 5-hour limit says so, as an estimate', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'five_hour', percentUsed: 80, resetsAt: at(3 * HOUR) }])
+
+  await $.session.start(START)
+  await $.tool.call(background('sleep 2h'))
+  await $.tool.call(background('sleep 5m'))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  // 80% in 2 hours: the last 20% goes in half an hour.
+  expect(await ui.find({ type: 'Text', text: /^sleep 2h .* the 5h limit may run out first, in ~30m \(estimate\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^sleep 5m .* may run out first/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('C. the pace is the last half hour, once there is enough of it', () => {
+  const reset = at(4 * HOUR)
+  const now = 1_000_000
+  const one = takeLimits(NO_LIMITS, [{ kind: 'five_hour', percentUsed: 40, resetsAt: reset }], now)
+
+  // One reading: the pace of the whole window, 40% in an hour.
+  expect(runsOutAt(one, now)).toBe(now + 1.5 * HOUR)
+
+  const two = takeLimits(one, [{ kind: 'five_hour', percentUsed: 60, resetsAt: reset }], now + 10 * MIN)
+
+  expect(runsOutAt(two, now + 10 * MIN)).toBe(now + 30 * MIN)
+
+  // A new window starts the count again.
+  const fresh = takeLimits(two, [{ kind: 'five_hour', percentUsed: 1, resetsAt: at(9 * HOUR) }], now + 11 * MIN)
+
+  expect(fresh.samples.length).toBe(1)
+  expect(runsOutAt(fresh, now + 11 * MIN)).toBe(undefined)
+  expect(until(59 * MIN)).toBe('59m')
+  expect(until(3 * 24 * HOUR + 4 * HOUR)).toBe('3d 4h')
+})
+
+test('waits: only a command made of waits states its length', () => {
+  expect(sleepMs('sleep 1m 30s')).toBe(90_000)
+  expect(sleepMs('sleep 10 & sleep 10 & wait')).toBe(10_000)
+  expect(sleepMs('sleep 10 & sleep 20 & wait; sleep 5')).toBe(25_000)
+  expect(sleepMs('timeout /t 90 /nobreak > nul')).toBe(90_000)
+  expect(sleepMs('sleep 60 > /dev/null 2>&1; echo "ok (1)"')).toBe(60_000)
+  expect(sleepMs('sleep 5; npm run build')).toBe(undefined)
+  expect(sleepMs('for i in $(seq 10); do sleep 30; done')).toBe(undefined)
+  expect(sleepMs('while true; do sleep 5; done')).toBe(undefined)
+  expect(sleepMs('sleep $N')).toBe(undefined)
+  expect(sleepMs('echo $(npm i); sleep 5')).toBe(undefined)
+})
+
+test('the fingerprint is SHA-256', () => {
+  expect(sha256('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+  expect(sha256('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
 })
