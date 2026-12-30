@@ -13,13 +13,18 @@ it runs.
 - Work with no known end shows a breathing dot, a passing light and the time running.
 - Pointing at a pill shows its detail on the same row.
 - Work that ends well turns green with a ✓ for two seconds, then goes.
+- Work that fails stays red with a ✗ for thirty seconds.
+- Two pills show how much of the 5-hour and weekly plan limits is used, and the time to the reset:
+  while work runs, and at any time from 80% used. `/pills limits on`, `off` or `auto` changes it.
 - Pills that do not fit the row are counted in `+N`.
 - The row sits above the message box by default. `/pills below` moves it under the message box,
-  where the app shows it as text with a small bar; `/pills above` brings it back. The choice is
+  where it is drawn smaller, or written as text with a small bar where the app draws no pictures; `/pills above` brings it back. The choice is
   kept for new sessions.
 - Background tasks that only wait, such as monitors and live updates, get no pill.
 
-Pictures, install steps and details: see the [repository README](../README.md).
+Install: `/plugin install background-pills --marketplace MarcoDeliaBot/claude-code-background-pills`
+
+Pictures and details: see the [repository README](../README.md).
 
 Turn it off: in the Code tab, **+** next to the message box → **Plugins** → turn off
 `background-pills`, or

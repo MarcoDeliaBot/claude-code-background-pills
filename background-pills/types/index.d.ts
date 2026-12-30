@@ -43,14 +43,26 @@ export type TrackedShell = {
 /** Any other background task the session lists (a monitor, a remote agent). */
 export type TrackedOther = { id: string; type: string; description: string; startedAt: number }
 
-/** A piece of work that just ended well: its pill stays green with a ✓ for a moment. */
-export type FinishedPill = { key: string; name: string; start: number; at: number }
+/** A piece of work that just ended: green with a ✓ for a moment, or red when it failed. */
+export type FinishedPill = {
+  key: string
+  name: string
+  start: number
+  at: number
+  /** It failed: red with a ✗, for longer. */
+  isFailed?: boolean
+  exitCode?: number
+}
+
+/** A task the session stopped listing, kept until the notification of its end. */
+export type GoneTask = { at: number; shell?: TrackedShell; workflow?: TrackedWorkflow }
 
 export type Work = {
   workflows: TrackedWorkflow[]
   shells: TrackedShell[]
   others: TrackedOther[]
   finished?: FinishedPill[]
+  gone?: GoneTask[]
 }
 
 /** A running agent outside any workflow, as the last tick read it. */
@@ -59,6 +71,8 @@ export type LiveAgent = {
   description: string
   label: string
   startTime: number
+  /** False when the session gave no start: `startTime` is then when the mod saw it. */
+  isExactStart?: boolean
   tokenCount: number
   tokenSamples: number[]
 }
@@ -69,12 +83,23 @@ export type Live = { now: number; agents: LiveAgent[] }
 /** Where the row of pills sits: above the message box (the band) or under it (the hint line). */
 export type Place = 'above' | 'below'
 
+/** One window of the plan's limits; `resetsAt` in ms since the epoch. */
+export type LimitWindow = { kind: 'five_hour' | 'seven_day'; percentUsed: number; resetsAt?: number }
+
+/** The limits as last read, and the 5-hour one's readings of the last half hour. */
+export type Limits = { windows: LimitWindow[]; samples: Array<{ at: number; used: number }> }
+
+/** When the limits' pills show. */
+export type LimitsMode = 'on' | 'off' | 'auto'
+
 declare module 'claude-code' {
   interface PluginState {
     'background-pills': {
       work: Shaped<Work>
       live: Live
       place: Place
+      limits: Limits
+      limitsMode: LimitsMode
     }
   }
 }

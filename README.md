@@ -7,8 +7,9 @@ row of pills above (or, if you prefer, below) the Claude Code message box, one p
 of background work. It
 works only in Claude Code (the Code tab of the desktop app, and the terminal), not in regular
 Claude app chats. Each pill fills up as
-the work moves toward its end, with the percent and the time left. The row is there only while
-something runs.
+the work moves toward its end, with the percent and the time left. Beside them, two more pills
+show **how much of your 5-hour and weekly limits is used** and when they start over. The row is
+there only while something runs, or when a limit is at 80% or more.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pills-dark.png">
@@ -27,6 +28,7 @@ end shows a breathing dot and a passing light.
 | **Workflow** (the Workflow tool) | Fill and percent from the phases passed and the agents done in the current phase, plus an estimated time left |
 | **Background shell command** | An exact countdown when the command states its wait (`sleep 90`, `Start-Sleep -Seconds 90`, `timeout /t 90`); otherwise an estimate (`~`) from earlier runs of the same command; the first time, the time running |
 | **Background agent** | A breathing dot and a passing light, and the time running |
+| **Plan limits** (5 hours, week) | How much is used, and the time to the reset |
 
 Background tasks that only wait, such as monitors and live updates, get no pill.
 
@@ -39,8 +41,27 @@ agent is doing and its tokens, where a command's length comes from.
 
 ![A finished pill: a green ✓ npm run build, done](docs/finished.png)
 
+**When it fails**, its pill stays red with a ✗ for thirty seconds; point at it for the exit code.
+
 Pills keep the order the work started in, so they never jump. Pills that do not fit the row are
 counted in a last `+N`; point at it for their names.
+
+## Your plan limits, next to the work
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/limits-dark.png">
+  <img alt="Four rows of pills: work with quiet limits beside it, the 5-hour limit in orange at 84% with nothing running, the same limit in red at 96%, and a failed command in red" src="docs/limits-light.png" width="900">
+</picture>
+
+- The two pills show while work runs. From **80%** used a pill turns orange and stays, even with
+  nothing running; from **95%** it turns red.
+- When the 5-hour limit, at the pace so far, would run out before a piece of work ends, that
+  work's detail says so. It is an estimate.
+- When the row is full, work comes first: a limit under 80% gives up its place.
+- `/pills limits on` shows them always, `/pills limits off` never, `/pills limits auto` goes back
+  to the start. The choice is kept for new sessions.
+- They need a Claude subscription: without one Claude Code has no limits to report, and no pill
+  shows.
 
 ## Above or below the message box
 
@@ -48,8 +69,9 @@ The pills sit **above** the message box by default. Type `/pills below` to move 
 **under** the message box, and `/pills above` to bring them back. The choice is kept for new
 sessions.
 
-Under the message box the app shows text only, so there the pills are written as text with a
-small bar (a real screenshot of the Code tab):
+Under the message box the pills are drawn smaller where the app can draw pictures on that line.
+Where it cannot, and in the terminal, they are written as text with a small bar (a real screenshot
+of the Code tab):
 
 ![Below the message box: Start-Sleep -Seconds 30… with a text bar, 49% and 2:33 left](docs/pills-below.png)
 
@@ -69,7 +91,8 @@ In Claude Code, run:
 ```
 
 The pictures above show the Code tab of the desktop app. In the terminal the pills are text, with
-bars like `▰▰▰▱▱▱`. Built and tested on Claude Code 2.1.330.
+bars like `▰▰▰▱▱▱`. Built on Claude Code 2.1.330; every
+change is tested on that version and on the newest.
 
 ## Turn it off
 
@@ -86,17 +109,22 @@ The change applies to sessions started after it.
   phase. It never goes back, and it stops at 99% until the run ends.
 - **Workflow time left (`~`):** from earlier runs of the same workflow when there are any;
   otherwise from the pace so far, once 10% is done and 15 seconds have passed.
-- **Command countdown:** exact when the command states how long it waits; an estimate (`~`) from
-  the same command's earlier runs otherwise.
+- **Command countdown:** exact when the command only waits (`sleep 90 && echo done`); an estimate
+  (`~`) from the same command's earlier runs when it does anything else (`sleep 5; npm test`).
+- **Limits:** the figures Claude Code itself reads from its last response. The pace is that of the
+  last half hour, or of the whole 5-hour window while there are fewer than 5 minutes of readings.
 - **Over time:** when work runs past its expected length, the countdown becomes `+0:40`.
 - **`≥` in front of a time:** the work was already running when the mod first saw it.
 
 ## Privacy
 
 Background Pills only watches the work of your own session; it never changes what Claude does and
-sends nothing anywhere. To give repeated commands and workflows a countdown, it keeps the last 5
+sends nothing anywhere: the limits come from Claude Code, with no network call and no reading of
+your credentials. To give repeated commands and workflows a countdown, it keeps the last 5
 run times of at most 80 commands or workflows in its own store inside your Claude Code
-configuration folder.
+configuration folder. Each one is kept under a fingerprint (SHA-256), never its text, since a
+command can hold a password or a key. Versions up to 0.6.0 kept the text: 0.7.0 deletes those
+entries the first time it starts.
 
 ## Develop
 
@@ -105,8 +133,9 @@ claude plugin validate background-pills
 claude plugin test background-pills
 ```
 
-The mod is one hooks module, [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx),
-with its tests next to it. The pictures in this README are drawn by the mod's own pill code; the
+The mod is [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx) and four
+small files beside it (text, waits, fingerprint, limits), with their tests. What changed in each
+version is in the [changelog](CHANGELOG.md). The pictures in this README are drawn by the mod's own pill code; the
 message box around them is a mock-up.
 
 ## Support
