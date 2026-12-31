@@ -5,7 +5,7 @@ import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
 import { besideRows, buildPills, clock, commandName, planStep, takePlan, endedTasks, historyKey, matchOutputs, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { LANGUAGES, languageOf } from './lang'
-import { duration, readProgress } from './progress'
+import { duration, endOf, readProgress } from './progress'
 import { cells, clip } from './text'
 
 type Reading = { kind: string; percentUsed: number; resetsAt?: string }
@@ -1538,5 +1538,46 @@ test('the context window has a pill once it is 80% full', async ($, on) => {
   await measure(12)
   await h.clock.advance(1000)
   expect(await alts()).toEqual([])
+  await ui.unmount()
+})
+
+test('a background command is over as soon as its output says so, once', async ($, on) => {
+  expect([endOf('x\n\n[exited with code 3]\n'), endOf('[exited with code 0]'), endOf('a\n\n[killed]\n'), endOf('[exited with code 3]\nmore'), endOf('it [killed]')]).toEqual([
+    3, 0, 'killed', undefined, undefined,
+  ])
+
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await h.clock.advance(5000)
+  h.files.set('b1.output', 'boom\n\n[exited with code 3]\n')
+  await h.clock.advance(2000)
+  expect(await alts()).toEqual(['npm test · failed'])
+  expect(h.notes.length).toBe(1)
+  expect(h.notes[0]).toContain('✗ npm test · failed · exit code 3 · 0:0')
+
+  // Claude Code's word of it comes later: not a second mark, nor a second notification.
+  await h.clock.advance(35_000)
+  await $.prompt.submit(ended('b1', 'failed', 'failed with exit code 3'))
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+  expect(h.notes.length).toBe(1)
+
+  // Stopped: it just goes. Ended well: its time is kept.
+  await $.tool.call({ tool: 'Bash', command: 'npm run a', run_in_background: true })
+  h.files.set('b2.output', '\n[killed]\n')
+  await h.clock.advance(2000)
+  expect(await alts()).toEqual([])
+  await $.tool.call({ tool: 'Bash', command: 'npm run b', run_in_background: true })
+  await h.clock.advance(9000)
+  h.files.set('b3.output', 'ok\n\n[exited with code 0]\n')
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['npm run b · done'])
+  expect(Object.keys(h.store.get('durations') as object)).toEqual([historyKey('cmd', 'npm run b')])
   await ui.unmount()
 })

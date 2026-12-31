@@ -43,7 +43,7 @@ import { ALERT_AT, NO_LIMITS, WARN_AT, firstToRunOut, liveWindows, rememberedLim
 import { LANGUAGES, languageOf, say, speak } from './lang'
 import type { Language } from './lang'
 import { cells, characters, clip, isWide, printable } from './text'
-import { readProgress } from './progress'
+import { endOf, readProgress } from './progress'
 import { sleepMs } from './wait'
 import type {
   FinishedPill,
@@ -1371,15 +1371,52 @@ export function outputFileOf(result: unknown, text: string | undefined): string 
   return /Output is being written to: (.+?\.output)\b/.exec(text ?? '')?.[1]
 }
 
+/**
+ * Background commands whose output says they ended. Claude Code's own word of it
+ * waits until Claude is free, which can be minutes later.
+ */
+async function endShells(
+  $: Dollar,
+  shells: readonly TrackedShell[],
+  ended: ReadonlyMap<string, { how: number | 'killed'; at: number }>,
+): Promise<void> {
+  const done: FinishedPill[] = []
+  const durations: Array<readonly [string, number]> = []
+  const now = await $.clock.now()
+
+  for (const s of shells) {
+    const end = ended.get(s.id)
+
+    if (end === undefined || end.how === 'killed') continue
+
+    const isFailed = end.how !== 0
+
+    done.push({
+      key: `c-${s.id}`,
+      name: clip(commandName(s.command), NAME_MAX),
+      start: s.startedAt,
+      at: end.at,
+      ...(isFailed ? { isFailed, exitCode: end.how } : {}),
+    })
+
+    if (!isFailed && s.isExactStart && sleepMs(s.command) === undefined) {
+      durations.push([historyKey('cmd', s.command), end.at - s.startedAt])
+    }
+  }
+
+  // Gone from the list: the notification that comes later finds nothing left to mark.
+  await update($, work, t => withFinished(dropTasks(t, new Set(ended.keys())), done, now))
+  if (durations.length > 0) await saveDurations($, durations).catch(() => undefined)
+  await tell($, done)
+}
+
 /** Reads what the running commands printed since the last look, for how far they are. */
 async function readOutputs($: Dollar): Promise<void> {
   const { shells } = await read($, work)
   const seen = new Map<string, Partial<TrackedShell>>()
+  const ended = new Map<string, { how: number | 'killed'; at: number }>()
 
   for (const s of shells.slice(-12)) {
-    // A wait's end is exact already.
-    if (s.expectedFrom === 'command') continue
-
     const file = s.outputFile ?? (outputDir === undefined || s.isWaited === true ? undefined : joinPath(outputDir, `${s.id}.output`))
 
     if (file === undefined) continue
@@ -1393,7 +1430,15 @@ async function readOutputs($: Dollar): Promise<void> {
       const text = await $.fs.read(file, isWhole ? { offset: 0, length: WHOLE_BYTES } : { offset: size - TAIL_BYTES, length: TAIL_BYTES })
       const head = isWhole ? '' : await $.fs.read(file, { offset: 0, length: HEAD_BYTES })
       const now = await $.clock.now()
-      const r = readProgress(text, head)
+      const how = s.isWaited === true ? undefined : endOf(text)
+
+      if (how !== undefined) {
+        ended.set(s.id, { how, at: now })
+        continue
+      }
+
+      // A wait's end is exact already.
+      const r = s.expectedFrom === 'command' ? undefined : readProgress(text, head)
       const was = s.progress
 
       seen.set(s.id, {
@@ -1416,6 +1461,7 @@ async function readOutputs($: Dollar): Promise<void> {
     }
   }
 
+  if (ended.size > 0) await endShells($, shells, ended)
   if (seen.size === 0) return
 
   await update($, work, t => ({

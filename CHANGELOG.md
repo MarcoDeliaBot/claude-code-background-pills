@@ -7,6 +7,8 @@
   added to what Claude or its agents are told.
 - A native notification when work in the background fails. `/pills notify all` also tells of work
   that ends well after a minute or more, `/pills notify off` of none.
+- A background command's pill ends within a second of the command, even while Claude is busy. It
+  used to count on until Claude was free to hear of it.
 - The context window has a pill once it is 80% full, and `/pills` says how full it is at any time.
 
 ## 0.11.0
