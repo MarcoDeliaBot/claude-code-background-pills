@@ -101,8 +101,8 @@ In Claude Code, run:
 ```
 
 The pictures above show the Code tab of the desktop app. In the terminal the pills are text, with
-bars like `▰▰▰▱▱▱`. Built on Claude Code 2.1.330; every
-change is tested on that version and on the newest.
+bars like `▰▰▰▱▱▱`. Every change is tested on Claude Code
+2.1.331 and on the newest version.
 
 ## Turn it off
 
