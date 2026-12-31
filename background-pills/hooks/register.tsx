@@ -1691,7 +1691,7 @@ export const register: Register = on => {
       }
 
       return answer(
-        [...running.map((p, i) => `${i + 1}. ${pillAlt(p)}\n   ${p.detail}`), `${say('stop')}: /pills stop <1-${running.length}>`].join('\n'),
+        [...running.map((p, i) => `${i + 1}. ${pillAlt(p)}\n   ${p.detail}`), `${say('stop')}: /pills stop ${running.length === 1 ? '1' : `<1-${running.length}>`}`].join('\n'),
       )
     }
 
