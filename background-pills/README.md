@@ -18,7 +18,7 @@ it runs.
   while work runs, and at any time from 80% used. `/pills limits on`, `off` or `auto` changes it.
 - Pills that do not fit the row are counted in `+N`.
 - The row sits above the message box by default. `/pills below` moves it under the message box,
-  where it is drawn smaller, or written as text with a small bar where the app draws no pictures; `/pills above` brings it back. The choice is
+  where it is text with a small bar; `/pills above` brings it back. The choice is
   kept for new sessions.
 - Background tasks that only wait, such as monitors and live updates, get no pill.
 

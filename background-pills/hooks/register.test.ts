@@ -67,13 +67,6 @@ const BAND = {
   },
 } as const
 
-const HINT = {
-  plugin: 'background-pills',
-  component: 'PromptHint',
-  requestId: 'hint',
-  props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
-} as const
-
 /** Where a typed command comes from and shows. */
 const RUN = {
   origin: { kind: 'composer' },
@@ -326,12 +319,10 @@ test('/pills below moves the row under the message box, /pills above brings it b
   await $.tool.call({ tool: 'Bash', command: 'sleep 60 && echo done', run_in_background: true })
 
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
 
   await h.clock.advance(1000)
   // Above by default.
   expect((await pictures(band)).map(x => x.alt)).toEqual(['sleep 60 && echo done · 1% · 0:59'])
-  expect(await pictures(hint)).toEqual([])
 
   const moved = await $.command.run({ command: 'pills', args: 'below', ...RUN })
 
@@ -340,22 +331,19 @@ test('/pills below moves the row under the message box, /pills above brings it b
 
   await h.clock.advance(1000)
   expect(await pictures(band)).toEqual([])
-  expect((await pictures(hint)).map(x => x.alt)).toEqual(['sleep 60 && echo done · 3% · 0:58'])
-  // Under the box the pills are smaller, to fit the line.
-  expect((await pictures(hint))[0]?.source).toContain('font-size:11px')
-  // The pictures show the pills: the status line stays quiet.
-  expect(h.last()).toBe(undefined)
+  // Text, in the status line: the app shows no picture there.
+  expect(h.last()).toBe('sleep 60 && echo done ▱▱▱▱▱▱ 3% 0:58')
 
   await $.command.run({ command: 'pills', args: 'above', ...RUN })
   await h.clock.advance(1000)
-  expect(await pictures(hint)).toEqual([])
   expect((await pictures(band)).map(x => x.alt)).toEqual(['sleep 60 && echo done · 5% · 0:57'])
 
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
   expect(told.text).toBe('Background pills show above the message box. Type /pills above or /pills below to move them, /pills limits on, off or auto for the plan limits.')
+  await h.clock.advance(1000)
+  expect(h.last()).toBe(undefined)
   await band.unmount()
-  await hint.unmount()
 })
 
 test('the place picked in an earlier session is kept', async ($, on) => {
@@ -365,19 +353,8 @@ test('the place picked in an earlier session is kept', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'sleep 60', run_in_background: true })
 
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-
-  await h.clock.advance(1000)
-  expect((await pictures(hint)).map(x => x.alt)).toEqual(['sleep 60 · 1% · 0:59'])
-  await hint.unmount()
-
-  // The terminal draws no pictures under the box: the status line writes the pills.
-  const term = await $.ui.mount({ ...HINT, surface: 'terminal' })
-
-  await h.clock.advance(4000)
-  expect(await term.find({ type: 'Svg' })).toBeUndefined()
+  await h.clock.advance(5000)
   expect(h.last()).toBe('sleep 60 ▰▱▱▱▱▱ 8% 0:55')
-  await term.unmount()
 })
 
 test('lengths read from commands, ends from notifications, clocks, text bars', () => {
@@ -849,4 +826,28 @@ test('a remembered reading that makes no sense is left alone', () => {
   for (const kept of [undefined, null, 'x', {}, { at: 1, windows: 'x' }, { at: 1, windows: [null, { kind: 'spend' }] }, { at: 99, windows: [] }]) {
     expect(rememberedLimits(kept, 50)).toBe(undefined)
   }
+})
+
+// ---------------------------------------------------------------- 0.7.3
+
+test('below, a limit shows as text with nothing running, and stays', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'seven_day', percentUsed: 50, resetsAt: at(68 * HOUR) }])
+
+  h.store.set('position', 'below')
+  h.store.set('limits', 'on')
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  expect(await pictures(ui)).toEqual([])
+  expect(h.last()).toBe('week limit ▰▰▰▱▱▱ 50% 2d 20h')
+  await h.clock.advance(5 * MIN)
+  expect(h.last()).toBe('week limit ▰▰▰▱▱▱ 50% 2d 19h')
+
+  await $.command.run({ command: 'pills', args: 'above', ...RUN })
+  await h.clock.advance(3000)
+  expect(h.last()).toBe(undefined)
+  expect((await pictures(ui)).length).toBe(1)
+  await ui.unmount()
 })

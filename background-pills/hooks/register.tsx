@@ -10,11 +10,10 @@
 // - the plan's limits (5 hours, week) have a pill each: while work runs, and
 //   from 80% used on at any time (`/pills limits on | off | auto`);
 // - pills that do not fit the row are counted in a last «+N».
-// The row sits above the message box (the band) or under it (the hint line),
-// as the person picks with `/pills above` or `/pills below`; the pick is kept
-// across sessions. Where neither draws (the band collapsed, a surface without
-// pictures) the status line under the prompt writes the pills as text with
-// small bars. All of it goes when nothing runs.
+// The row sits above the message box (the band) or under it, as the person
+// picks with `/pills above` or `/pills below`; the pick is kept across
+// sessions. Under it, and while the band is collapsed, the status line writes
+// the pills as text with small bars. All of it goes when nothing runs.
 //
 // Sources, all of this session:
 // - Workflow tool calls (name and phases from the script's meta, run and task ids);
@@ -610,7 +609,6 @@ export type PillSize = { h: number; pad: number; font: number; base: number }
 /** The size the README pictures use. */
 export const BAND_SIZE: PillSize = { h: 26, pad: 11, font: 12.5, base: 17.5 }
 /** The size that fits the line under the message box. */
-export const FOOTER_SIZE: PillSize = { h: 20, pad: 8, font: 11, base: 14 }
 export const PILL_HEIGHT = BAND_SIZE.h
 const PILL_GAP = 5
 
@@ -900,9 +898,8 @@ let timer: { cancel: () => void } | undefined
 let ticks = 0
 let shownStatus: string | undefined
 let hasShownStatus = false
-/** When the band or the hint line last drew pills on screen, and whether the band is collapsed. */
+/** When the band last drew pills on screen, and whether it is collapsed. */
 let bandDrawnAt = 0
-let hintDrawnAt = 0
 let isBandCollapsed = false
 /** Since when something has been running, 0 while nothing is. */
 let busySince = 0
@@ -1017,10 +1014,12 @@ async function refresh($: Dollar): Promise<void> {
 
   const where = await read($, place)
   // Drawn at the last clock written, which stands still while only a limit shows.
-  const isShown =
-    where === 'above' ? !isBandCollapsed && before.now - bandDrawnAt < 3000 : before.now - hintDrawnAt < 3000
+  const isBandShown = !isBandCollapsed && before.now - bandDrawnAt < 3000
+  // Under the message box it is always the status line: the desktop app takes a
+  // picture for its hint line there, and shows nothing of it.
+  const isInText = where === 'below' || (!isBandShown && now - busySince >= STATUS_GRACE_MS)
   const text =
-    isShowing && !isShown && now - busySince >= STATUS_GRACE_MS
+    isShowing && isInText
       ? statusText(buildPills(l, { now, agents }, now), now, shownLimits)
       : undefined
 
@@ -1277,49 +1276,6 @@ export const register: Register = on => {
         {more === undefined ? null : (
           <Box key="more" flexShrink={0} flexDirection="row" alignItems="center" gap="xs">
             <Svg source={more.source} alt={`${hidden.length} more`} width={more.width} height={PILL_HEIGHT} />
-            <Box display="none" hover={{ display: 'flex' }}>
-              <Text dimColor wrap="truncate-end">
-                {hidden.map(p => p.name).join(', ')}
-              </Text>
-            </Box>
-          </Box>
-        )}
-      </Box>
-    )
-  })
-
-  // The hint line under the message box: the pills as pictures, after the
-  // engine's own hint. The terminal keeps its line: the status line says it.
-  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    const { now, pills, limitsShown } = await row($)
-    const table = $.ui.resolve(e)
-    const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
-
-    if (pills.length + limitsShown.length === 0 || Svg === undefined || (await read($, place)) !== 'below') return next(e)
-
-    hintDrawnAt = now
-
-    const { Box, Text } = table
-    const engine = await next(e)
-    const { shown, hidden } = fitRow(pills, limitsShown, 560, p => pillPixels(p, FOOTER_SIZE), PILL_GAP, 34)
-    const more = hidden.length === 0 ? undefined : moreSvg(hidden.length, FOOTER_SIZE)
-
-    return (
-      <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap="sm">
-        {engine}
-        {shown.map(p => (
-          <Box key={p.key} flexShrink={0} flexDirection="row" alignItems="center" gap="xs">
-            <Svg source={pillSvg(p, FOOTER_SIZE)} alt={pillAlt(p)} width={pillPixels(p, FOOTER_SIZE)} height={FOOTER_SIZE.h} />
-            <Box display="none" hover={{ display: 'flex' }}>
-              <Text dimColor wrap="truncate-end">
-                {p.detail}
-              </Text>
-            </Box>
-          </Box>
-        ))}
-        {more === undefined ? null : (
-          <Box key="more" flexShrink={0} flexDirection="row" alignItems="center" gap="xs">
-            <Svg source={more.source} alt={`${hidden.length} more`} width={more.width} height={FOOTER_SIZE.h} />
             <Box display="none" hover={{ display: 'flex' }}>
               <Text dimColor wrap="truncate-end">
                 {hidden.map(p => p.name).join(', ')}

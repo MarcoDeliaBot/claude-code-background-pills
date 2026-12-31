@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- `/pills below` showed nothing in the desktop app: the pills were sent there as pictures, which
+  the app does not show under the message box. They are text with a small bar again, as in the
+  terminal.
+
 ## 0.7.2
 
 - The limits show as soon as a session starts. They used to wait for Claude's first response, even
