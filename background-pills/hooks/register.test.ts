@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
-import { besideRows, clock, commandName, planStep, takePlan, endedTasks, historyKey, matchOutputs, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { besideRows, buildPills, clock, commandName, planStep, takePlan, endedTasks, historyKey, matchOutputs, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { LANGUAGES, languageOf } from './lang'
 import { duration, readProgress } from './progress'
 import { cells, clip } from './text'
@@ -1445,7 +1445,7 @@ test('a task list as its tools leave it', () => {
   expect(planStep(todo[0])).toEqual({ fraction: 0.5, done: 1, total: 2, name: 'B' })
 })
 
-test('Claude’s own list is a pill while it works, and an agent’s fills the agent’s pill', async ($, on) => {
+test('Claude’s own list is a pill while it works', async ($, on) => {
   const agent = {
     id: 'a1', kind: 'local_agent', taskStatus: 'running', type: 'Explore', description: 'Code review', label: 'Code review',
     startTime: 1_000_000, tokenCount: 1200, tokenSamples: [],
@@ -1477,6 +1477,17 @@ test('Claude’s own list is a pill while it works, and an agent’s fills the a
   await h.clock.advance(1000)
   expect((await alts())[0]).toMatch(/^Code review · 0:/)
   await ui.unmount()
+})
+
+test('an agent that keeps a list has its share and its step', () => {
+  const agent = { id: 'a1', description: 'Code review', label: 'Code review', startTime: 0, tokenCount: 1200, tokenSamples: [] }
+  const plan = { owner: 'a1', startedAt: 0, items: [{ id: '1', name: 'Read', status: 'completed' as const }, { id: '2', name: 'Judge', status: 'in_progress' as const }] }
+  const work = { workflows: [], shells: [], others: [], finished: [] }
+  const [pill] = buildPills(work, { now: 5000, agents: [agent] }, 5000, [plan], false)
+
+  expect([pill?.percent, pill?.detail]).toEqual(['50%', 'phase 2 of 2: Judge · 1.2k tokens'])
+  // Another's list says nothing of this one.
+  expect(buildPills(work, { now: 5000, agents: [agent] }, 5000, [{ ...plan, owner: 'a2' }], false)[0]?.percent).toBe(undefined)
 })
 
 test('a notification comes for work that fails; for long work that ends well, when asked', async ($, on) => {
