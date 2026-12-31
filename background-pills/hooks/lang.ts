@@ -24,6 +24,9 @@ const en = {
   noLanguage: 'That language is not there yet. These are:',
   place: 'Where they show', limits: 'Plan limits', languages: 'Language',
   about: 'Background pills: place, plan limits, language',
+  read: 'percent read from its output', still: 'nothing new for {time}', cost: '≈${usd} at API prices (estimate)',
+  stop: 'Stop', sure: 'Sure? Stop',
+  stopped: '{name}: stopped.', notStopped: '{name}: it could not be stopped.', idle: 'Nothing is running in the background.',
 }
 
 export type Words = typeof en
@@ -50,6 +53,9 @@ const it: Words = {
   noLanguage: 'Questa lingua non c’è ancora. Ci sono:',
   place: 'Dove si vedono', limits: 'Limiti del piano', languages: 'Lingua',
   about: 'Pillole dei lavori in background: posizione, limiti del piano, lingua',
+  read: 'percentuale letta da ciò che scrive', still: 'nessuna novità da {time}', cost: '≈${usd} a prezzi API (stima)',
+  stop: 'Ferma', sure: 'Sicuro? Ferma',
+  stopped: '{name}: fermato.', notStopped: '{name}: non è stato possibile fermarlo.', idle: 'Non c’è nessun lavoro in background.',
 }
 
 const es: Words = {
@@ -74,6 +80,9 @@ const es: Words = {
   noLanguage: 'Ese idioma aún no está. Están estos:',
   place: 'Dónde se ven', limits: 'Límites del plan', languages: 'Idioma',
   about: 'Píldoras del trabajo en segundo plano: posición, límites del plan, idioma',
+  read: 'porcentaje leído de su salida', still: 'sin novedades desde hace {time}', cost: '≈${usd} a precios de API (estimación)',
+  stop: 'Detener', sure: '¿Seguro? Detener',
+  stopped: '{name}: detenido.', notStopped: '{name}: no se pudo detener.', idle: 'No hay nada en segundo plano.',
 }
 
 const pt: Words = {
@@ -98,6 +107,9 @@ const pt: Words = {
   noLanguage: 'Esse idioma ainda não existe aqui. Há estes:',
   place: 'Onde aparecem', limits: 'Limites do plano', languages: 'Idioma',
   about: 'Pílulas do trabalho em segundo plano: posição, limites do plano, idioma',
+  read: 'percentagem lida da sua saída', still: 'sem novidades há {time}', cost: '≈${usd} a preços de API (estimativa)',
+  stop: 'Parar', sure: 'Tem certeza? Parar',
+  stopped: '{name}: parado.', notStopped: '{name}: não foi possível parar.', idle: 'Não há nada em segundo plano.',
 }
 
 const fr: Words = {
@@ -122,6 +134,9 @@ const fr: Words = {
   noLanguage: 'Cette langue n’existe pas encore ici. Voici celles qui existent :',
   place: 'Emplacement', limits: 'Limites du forfait', languages: 'Langue',
   about: 'Pastilles du travail en arrière-plan : emplacement, limites du forfait, langue',
+  read: 'pourcentage lu dans sa sortie', still: 'rien de nouveau depuis {time}', cost: '≈${usd} au tarif API (estimation)',
+  stop: 'Arrêter', sure: 'Sûr ? Arrêter',
+  stopped: '{name} : arrêté.', notStopped: '{name} : arrêt impossible.', idle: 'Rien ne tourne en arrière-plan.',
 }
 
 const de: Words = {
@@ -146,6 +161,9 @@ const de: Words = {
   noLanguage: 'Diese Sprache gibt es hier noch nicht. Es gibt:',
   place: 'Position', limits: 'Limits des Abos', languages: 'Sprache',
   about: 'Pillen für Hintergrundarbeit: Position, Limits des Abos, Sprache',
+  read: 'Prozentwert aus der Ausgabe gelesen', still: 'nichts Neues seit {time}', cost: '≈${usd} zu API-Preisen (Schätzung)',
+  stop: 'Stoppen', sure: 'Sicher? Stoppen',
+  stopped: '{name}: gestoppt.', notStopped: '{name}: ließ sich nicht stoppen.', idle: 'Im Hintergrund läuft nichts.',
 }
 
 const nl: Words = {
@@ -170,6 +188,9 @@ const nl: Words = {
   noLanguage: 'Die taal is er nog niet. Deze wel:',
   place: 'Plaats', limits: 'Limieten van het abonnement', languages: 'Taal',
   about: 'Pillen voor werk op de achtergrond: plaats, limieten, taal',
+  read: 'percentage gelezen uit de uitvoer', still: 'niets nieuws sinds {time}', cost: '≈${usd} tegen API-prijzen (schatting)',
+  stop: 'Stop', sure: 'Zeker? Stop',
+  stopped: '{name}: gestopt.', notStopped: '{name}: kon niet worden gestopt.', idle: 'Er loopt niets op de achtergrond.',
 }
 
 const pl: Words = {
@@ -194,6 +215,9 @@ const pl: Words = {
   noLanguage: 'Tego języka jeszcze nie ma. Są te:',
   place: 'Miejsce', limits: 'Limity planu', languages: 'Język',
   about: 'Pigułki pracy w tle: miejsce, limity planu, język',
+  read: 'procent odczytany z wyjścia programu', still: 'nic nowego od {time}', cost: '≈${usd} według cen API (szacunek)',
+  stop: 'Zatrzymaj', sure: 'Na pewno? Zatrzymaj',
+  stopped: '{name}: zatrzymano.', notStopped: '{name}: nie udało się zatrzymać.', idle: 'W tle nic nie działa.',
 }
 
 const ru: Words = {
@@ -218,6 +242,9 @@ const ru: Words = {
   noLanguage: 'Этого языка пока нет. Есть такие:',
   place: 'Место', limits: 'Лимиты тарифа', languages: 'Язык',
   about: 'Плашки фоновой работы: место, лимиты тарифа, язык',
+  read: 'процент взят из вывода программы', still: 'ничего нового {time}', cost: '≈${usd} по ценам API (оценка)',
+  stop: 'Стоп', sure: 'Точно? Стоп',
+  stopped: '{name}: остановлено.', notStopped: '{name}: не удалось остановить.', idle: 'В фоне ничего не работает.',
 }
 
 const uk: Words = {
@@ -242,6 +269,9 @@ const uk: Words = {
   noLanguage: 'Цієї мови ще немає. Є такі:',
   place: 'Місце', limits: 'Ліміти тарифу', languages: 'Мова',
   about: 'Плашки фонової роботи: місце, ліміти тарифу, мова',
+  read: 'відсоток узято з виводу програми', still: 'нічого нового {time}', cost: '≈${usd} за цінами API (оцінка)',
+  stop: 'Стоп', sure: 'Точно? Стоп',
+  stopped: '{name}: зупинено.', notStopped: '{name}: не вдалося зупинити.', idle: 'У фоні нічого не працює.',
 }
 
 const tr: Words = {
@@ -266,6 +296,9 @@ const tr: Words = {
   noLanguage: 'Bu dil henüz yok. Olanlar:',
   place: 'Konum', limits: 'Plan limitleri', languages: 'Dil',
   about: 'Arka plan işleri için haplar: konum, plan limitleri, dil',
+  read: 'yüzde, programın çıktısından okundu', still: '{time} süredir yeni bir şey yok', cost: '≈${usd}, API fiyatlarıyla (tahmin)',
+  stop: 'Durdur', sure: 'Emin misin? Durdur',
+  stopped: '{name}: durduruldu.', notStopped: '{name}: durdurulamadı.', idle: 'Arka planda çalışan bir şey yok.',
 }
 
 const ar: Words = {
@@ -291,6 +324,9 @@ const ar: Words = {
   noLanguage: 'هذه اللغة غير متوفرة بعد. المتوفر:',
   place: 'المكان', limits: 'حدود الخطة', languages: 'اللغة',
   about: 'حبوب العمل في الخلفية: المكان، حدود الخطة، اللغة',
+  read: 'النسبة مقروءة من مخرجات البرنامج', still: 'لا جديد منذ {time}', cost: '≈${usd} بأسعار API (تقدير)',
+  stop: 'إيقاف', sure: 'متأكد؟ إيقاف',
+  stopped: '{name}: تم الإيقاف.', notStopped: '{name}: تعذر الإيقاف.', idle: 'لا شيء يعمل في الخلفية.',
 }
 
 const hi: Words = {
@@ -315,6 +351,9 @@ const hi: Words = {
   noLanguage: 'यह भाषा अभी नहीं है। ये हैं:',
   place: 'जगह', limits: 'प्लान की सीमाएँ', languages: 'भाषा',
   about: 'बैकग्राउंड काम की पिल्स: जगह, प्लान की सीमाएँ, भाषा',
+  read: 'प्रतिशत प्रोग्राम के आउटपुट से लिया गया', still: '{time} से कुछ नया नहीं', cost: '≈${usd} API दरों पर (अनुमान)',
+  stop: 'रोकें', sure: 'पक्का? रोकें',
+  stopped: '{name}: रोक दिया गया।', notStopped: '{name}: रोका नहीं जा सका।', idle: 'बैकग्राउंड में कुछ नहीं चल रहा।',
 }
 
 const id: Words = {
@@ -339,6 +378,9 @@ const id: Words = {
   noLanguage: 'Bahasa itu belum ada. Yang ada:',
   place: 'Posisi', limits: 'Batas paket', languages: 'Bahasa',
   about: 'Pil pekerjaan latar belakang: posisi, batas paket, bahasa',
+  read: 'persen dibaca dari keluarannya', still: 'tidak ada yang baru selama {time}', cost: '≈${usd} dengan harga API (perkiraan)',
+  stop: 'Hentikan', sure: 'Yakin? Hentikan',
+  stopped: '{name}: dihentikan.', notStopped: '{name}: tidak bisa dihentikan.', idle: 'Tidak ada yang berjalan di latar belakang.',
 }
 
 const vi: Words = {
@@ -363,6 +405,9 @@ const vi: Words = {
   noLanguage: 'Chưa có ngôn ngữ đó. Hiện có:',
   place: 'Vị trí', limits: 'Hạn mức của gói', languages: 'Ngôn ngữ',
   about: 'Viên hiển thị việc chạy nền: vị trí, hạn mức của gói, ngôn ngữ',
+  read: 'phần trăm đọc từ đầu ra của lệnh', still: 'không có gì mới trong {time}', cost: '≈${usd} theo giá API (ước tính)',
+  stop: 'Dừng', sure: 'Chắc chứ? Dừng',
+  stopped: '{name}: đã dừng.', notStopped: '{name}: không dừng được.', idle: 'Không có gì chạy nền.',
 }
 
 const th: Words = {
@@ -387,6 +432,9 @@ const th: Words = {
   noLanguage: 'ยังไม่มีภาษานั้น ที่มีคือ:',
   place: 'ตำแหน่ง', limits: 'ลิมิตของแพ็กเกจ', languages: 'ภาษา',
   about: 'แคปซูลงานเบื้องหลัง: ตำแหน่ง ลิมิตของแพ็กเกจ ภาษา',
+  read: 'เปอร์เซ็นต์อ่านจากเอาต์พุตของคำสั่ง', still: 'ไม่มีอะไรใหม่มา {time}', cost: '≈${usd} ตามราคา API (ประมาณ)',
+  stop: 'หยุด', sure: 'แน่ใจไหม? หยุด',
+  stopped: '{name}: หยุดแล้ว', notStopped: '{name}: หยุดไม่ได้', idle: 'ไม่มีงานเบื้องหลัง',
 }
 
 const zh: Words = {
@@ -411,6 +459,9 @@ const zh: Words = {
   noLanguage: '暂不支持该语言。可用的有：',
   place: '显示位置', limits: '套餐限额', languages: '语言',
   about: '后台任务胶囊：显示位置、套餐限额、语言',
+  read: '百分比读取自其输出', still: '已有 {time}没有新进展', cost: '≈${usd}，按 API 价格（估计）',
+  stop: '停止', sure: '确定？停止',
+  stopped: '{name}：已停止。', notStopped: '{name}：无法停止。', idle: '后台没有任务在运行。',
 }
 
 const zhTW: Words = {
@@ -435,6 +486,9 @@ const zhTW: Words = {
   noLanguage: '尚未支援該語言。可用的有：',
   place: '顯示位置', limits: '方案限額', languages: '語言',
   about: '背景工作膠囊：顯示位置、方案限額、語言',
+  read: '百分比讀取自其輸出', still: '已有 {time}沒有新進展', cost: '≈${usd}，按 API 價格（估計）',
+  stop: '停止', sure: '確定？停止',
+  stopped: '{name}：已停止。', notStopped: '{name}：無法停止。', idle: '背景沒有工作在執行。',
 }
 
 const ja: Words = {
@@ -459,6 +513,9 @@ const ja: Words = {
   noLanguage: 'その言語はまだありません。使える言語：',
   place: '表示位置', limits: 'プランの上限', languages: '言語',
   about: 'バックグラウンド作業のピル：表示位置、プランの上限、言語',
+  read: '割合は出力から読み取り', still: '{time}変化なし', cost: '≈${usd}（API価格での推定）',
+  stop: '停止', sure: '本当に停止？',
+  stopped: '{name}：停止しました。', notStopped: '{name}：停止できませんでした。', idle: 'バックグラウンドで実行中のものはありません。',
 }
 
 const ko: Words = {
@@ -483,6 +540,9 @@ const ko: Words = {
   noLanguage: '아직 없는 언어입니다. 사용할 수 있는 언어:',
   place: '표시 위치', limits: '요금제 한도', languages: '언어',
   about: '백그라운드 작업 알약: 표시 위치, 요금제 한도, 언어',
+  read: '출력에서 읽은 비율', still: '{time} 동안 변화 없음', cost: '≈${usd}, API 가격 기준(추정)',
+  stop: '중지', sure: '정말 중지할까요?',
+  stopped: '{name}: 중지했습니다.', notStopped: '{name}: 중지하지 못했습니다.', idle: '백그라운드에서 실행 중인 작업이 없습니다.',
 }
 
 const sv: Words = {
@@ -507,6 +567,9 @@ const sv: Words = {
   noLanguage: 'Det språket finns inte än. Dessa finns:',
   place: 'Plats', limits: 'Planens gränser', languages: 'Språk',
   about: 'Piller för bakgrundsarbete: plats, planens gränser, språk',
+  read: 'procenten läst ur dess utdata', still: 'inget nytt på {time}', cost: '≈${usd} till API-priser (uppskattning)',
+  stop: 'Stoppa', sure: 'Säker? Stoppa',
+  stopped: '{name}: stoppad.', notStopped: '{name}: gick inte att stoppa.', idle: 'Inget körs i bakgrunden.',
 }
 
 const cs: Words = {
@@ -531,6 +594,9 @@ const cs: Words = {
   noLanguage: 'Tento jazyk zatím chybí. K dispozici jsou:',
   place: 'Umístění', limits: 'Limity tarifu', languages: 'Jazyk',
   about: 'Pilulky pro práci na pozadí: umístění, limity tarifu, jazyk',
+  read: 'procenta přečtena z výstupu', still: 'nic nového už {time}', cost: '≈${usd} v cenách API (odhad)',
+  stop: 'Zastavit', sure: 'Opravdu? Zastavit',
+  stopped: '{name}: zastaveno.', notStopped: '{name}: nepodařilo se zastavit.', idle: 'Na pozadí nic neběží.',
 }
 
 const ro: Words = {
@@ -555,6 +621,9 @@ const ro: Words = {
   noLanguage: 'Limba aceasta nu există încă aici. Există:',
   place: 'Poziție', limits: 'Limitele planului', languages: 'Limbă',
   about: 'Pastile pentru lucrul în fundal: poziție, limitele planului, limbă',
+  read: 'procentul citit din ceea ce scrie', still: 'nimic nou de {time}', cost: '≈${usd} la prețuri API (estimare)',
+  stop: 'Oprește', sure: 'Sigur? Oprește',
+  stopped: '{name}: oprit.', notStopped: '{name}: nu a putut fi oprit.', idle: 'Nu rulează nimic în fundal.',
 }
 
 const el: Words = {
@@ -579,6 +648,9 @@ const el: Words = {
   noLanguage: 'Αυτή η γλώσσα δεν υπάρχει ακόμη. Υπάρχουν:',
   place: 'Θέση', limits: 'Όρια του πακέτου', languages: 'Γλώσσα',
   about: 'Χάπια για εργασίες στο παρασκήνιο: θέση, όρια του πακέτου, γλώσσα',
+  read: 'ποσοστό από την έξοδο του προγράμματος', still: 'τίποτα νέο εδώ και {time}', cost: '≈${usd} σε τιμές API (εκτίμηση)',
+  stop: 'Διακοπή', sure: 'Σίγουρα; Διακοπή',
+  stopped: '{name}: σταμάτησε.', notStopped: '{name}: δεν ήταν δυνατή η διακοπή.', idle: 'Δεν τρέχει τίποτα στο παρασκήνιο.',
 }
 
 export const LANGUAGES = {

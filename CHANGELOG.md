@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0
+
+- The real percent of a background command, read from what it prints: pytest, tqdm, Keras, cargo
+  test, Playwright, ninja, make with CMake, Bazel, Docker, git, curl, wget, yt-dlp, rclone, rsync,
+  ffmpeg, webpack, Next.js, Gradle, 7-Zip, and scripts that print `45%` or `Step 3/7`. The time
+  left is the program's own, or comes from its pace.
+- `⚠` and amber when work stands still: a command that was counting and has printed nothing for two
+  minutes, one well over its usual time and silent, an agent with no news for five. A server that
+  is just quiet is left alone.
+- **Stop** in a pill's detail, asked twice so a slip stops nothing. `/pills stop` lists what runs
+  and `/pills stop 2` stops one, wherever the pills sit.
+- An agent's detail says its model and what it cost so far, a workflow's what its agents cost, and
+  `/pills` what the session did: the figures Claude Code itself counts, at API prices.
+
 ## 0.9.0
 
 - The pills speak 24 languages: Arabic, Chinese (simplified and traditional), Czech, Dutch,

@@ -3,8 +3,9 @@ import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
-import { besideRows, clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { besideRows, clock, endedTasks, historyKey, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { LANGUAGES, languageOf } from './lang'
+import { duration, readProgress } from './progress'
 import { cells, clip } from './text'
 
 type Reading = { kind: string; percentUsed: number; resetsAt?: string }
@@ -19,6 +20,10 @@ function harness(
 ) {
   const lines: Array<string | undefined> = []
   const store = new Map<string, unknown>()
+  /** What the commands printed, by the name of their file. */
+  const files = new Map<string, string>()
+  const stopped: string[] = []
+  const fileName = (path: string) => path.replace(/^.*[\\/]/, '')
   let n = 0
 
   on('ui.status', (_$, e) => {
@@ -41,13 +46,34 @@ function harness(
   on('env.get', (_$, e) => ({ value: e.name === 'LC_ALL' ? locale : undefined }))
   on('settings.read', () => ({ value: settings }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('fs.stat', (_$, e) => {
+    const text = files.get(fileName(e.path))
+
+    if (text === undefined) throw new Error('ENOENT')
+
+    return { value: { kind: 'file', size: text.length, mtimeMs: 0, isLink: false } as never }
+  })
+  on('fs.read', (_$, e) => {
+    const text = files.get(fileName(e.path))
+
+    if (text === undefined) throw new Error('ENOENT')
+
+    const from = e.offset ?? 0
+
+    return { value: text.slice(from, from + (e.length ?? text.length)) as never }
+  })
+  on('tool.call', { tool: 'TaskStop' }, (_$, e) => {
+    stopped.push(String(e.task_id))
+
+    return { result: { message: 'stopped', task_id: String(e.task_id), task_type: 'local_bash' } as never }
+  })
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => ({
-    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${++n}` },
+    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${++n}`, backgroundOutputPath: `/tmp/tasks/b${n}.output` } as never,
   }))
 
   const clk = mock.clock(on, { now: 1_000_000 })
 
-  return { clock: clk, last: () => lines[lines.length - 1], lines, store }
+  return { clock: clk, files, last: () => lines[lines.length - 1], lines, stopped, store }
 }
 
 /** What the desktop band drew: each picture's words and its SVG. */
@@ -155,12 +181,8 @@ test('a workflow pill: percent, estimated end, phase and agents in its detail', 
     },
   }))
   on('agent.spawn', (_$, e) => ({ model: 'm', agentId: e.description === 'uno' ? 'a1' : 'a2' }))
-  on('fs.read', (_$, e) => ({
-    value: JSON.stringify({
-      workflowPhase: e.path.endsWith('agent-a2.meta.json') ? 'Review' : 'Update',
-      description: 'x',
-    }),
-  }))
+  h.files.set('agent-a1.meta.json', JSON.stringify({ workflowPhase: 'Update', description: 'x' }))
+  h.files.set('agent-a2.meta.json', JSON.stringify({ workflowPhase: 'Review', description: 'x' }))
   on('turn.complete', () => ({ text: '' }))
   on('classic.Stop', () => ({}))
 
@@ -350,7 +372,7 @@ test('/pills below moves the row under the message box, /pills above brings it b
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
   expect(told.text).toBe(
-    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nLanguage: /pills lang auto | it | es | fr | de | …',
+    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nStop: /pills stop\nLanguage: /pills lang auto | it | es | fr | de | …',
   )
   await h.clock.advance(1000)
   expect(h.last()).toBe(undefined)
@@ -1045,4 +1067,189 @@ test('/pills lang picks a language at once, and keeps it', async ($, on) => {
 
   expect(auto.text).toContain('The pills now speak English.')
   expect(h.store.get('language')).toBe('auto')
+})
+
+// ---------------------------------------------------------------- 0.10.0
+
+test('the percent each program prints, as it prints it', () => {
+  const ESC = String.fromCharCode(27)
+  const said: Array<[string, number, number?]> = [
+    ['\rTrain:  39%|███▉      | 470/1200 [00:01<00:12, 463.60it/s]', 39, 12_000],
+    ['collected 270 items\n\npt/test_a.py ........ [ 21%]\n....... [ 33%]\npt/test_b.py ....', 33],
+    ['pt/test_c.py::test_x[86] PASSED                                [ 98%]', 98],
+    ['[gw0] [ 45%] PASSED t.py::x', 45],
+    ['[ 12%] Building C object CMakeFiles/x.dir/f2.c.o', 12],
+    ['[8/32] Building C object CMakeFiles/x.dir/f6.c.o', 25],
+    ['[2/4] Fetching packages...', 25],
+    ['Running 30 tests using 1 worker\n\n  ✓   1 a.spec.js:1:63 › t0 (1ms)\n  ✓   2 a.spec.js:1:63 › t1 (0ms)\n  ✓   3 a.spec.js:1:63 › t2 (0ms)', 10],
+    ['running 4 tests\ntest t::t1 ... ok\ntest t::t0 ... FAILED\ntest t::t2 ... ', 50],
+    [' 40 4274k   40 1740k    0     0  1065k      0  0:00:04  0:00:01  0:00:03 1065k', 40, 3000],
+    ['   250K .......... .......... .......... .......... ..........  7% 27.3M 9s', 7, 9000],
+    ["Input #0\n  Duration: 00:01:00.00, start: 0\nframe=  9 fps=9 q=1 size= 0kB time=00:00:15.00 bitrate= 0 speed=9x", 25],
+    ['remote: Counting objects: 100% (354/354), done.\nReceiving objects:  50% (500/1000), 5 MiB', 50],
+    ['[download]  45.3% of   10.00MiB at    1.00MiB/s ETA 00:10', 45, 10_000],
+    ['Transferred:   \t  1.2 GiB / 3 GiB, 40%, 10 MiB/s, ETA 1m2s', 40, 62_000],
+    ['Epoch 2/5\n 45/120 ━━━━━━━━━━ 3s 20ms/step', 27],
+    ['#5 [build 1/3] FROM node\n#8 [build 3/3] RUN npm ci\n#9 [web 1/2] FROM nginx', 60],
+    ['<s> [webpack.Progress] 75% sealing chunk modules', 75],
+    [`${ESC}]9;4;1;45${String.fromCharCode(7)}`, 45],
+    ['Progress: 45%', 45],
+    ['Processed 12 of 48', 25],
+  ]
+
+  for (const [text, percent, leftMs] of said) {
+    const r = readProgress(text)
+
+    expect([text, Math.floor((r?.fraction ?? -1) * 100 + 1e-6), r?.leftMs]).toEqual([text, percent, leftMs])
+  }
+})
+
+test('what is no progress is not taken for it', () => {
+  const said = [
+    'All files |   85% |', 'Coverage: 85%', 'Statements   : 85.71% ( 6/7 )', 'Saved 45% bandwidth', '2026/12/31 10:00 started',
+    'CPU 45%', 'http://x/3/4', 'Tests: 3 passed, 3 total', '✓ 126 modules transformed.', '',
+    // Its count ended, and the command went on with something else.
+    '[31/32] Building x\n[32/32] Linking x\nDeploying to production',
+    'running 1 test\ntest a ... ok\n\ntest result: ok. 1 passed',
+  ]
+
+  for (const text of said) expect([text, readProgress(text)]).toEqual([text, undefined])
+})
+
+test('durations as programs write them', () => {
+  expect([duration('01:02'), duration('1:02:03'), duration('1m2s'), duration('12s'), duration('?'), duration('--:--:--')]).toEqual([
+    62_000, 3_723_000, 62_000, 12_000, undefined, undefined,
+  ])
+})
+
+test('the file a background command writes to', () => {
+  const text = 'Command running in background with ID: b1. Output is being written to: C:\\Temp\\claude\\tasks\\b1.output. You will be notified'
+
+  expect(outputFileOf({}, text)).toBe('C:\\Temp\\claude\\tasks\\b1.output')
+  expect(outputFileOf({ backgroundOutputPath: '/tmp/b1.output' }, text)).toBe('/tmp/b1.output')
+  expect(outputFileOf({}, 'done')).toBe(undefined)
+})
+
+test('a command that prints its progress shows its own percent, and its pace', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'ninja -C build', run_in_background: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['ninja -C build · 0:01'])
+
+  h.files.set('b1.output', '[0/100] Building a.o\n')
+  await h.clock.advance(1000)
+  h.files.set('b1.output', '[0/100] Building a.o\n[10/100] Building b.o\n')
+  await h.clock.advance(10_000)
+  h.files.set('b1.output', '[0/100] Building a.o\n[10/100] Building b.o\n[20/100] Building c.o\n')
+  await h.clock.advance(1000)
+
+  const [alt] = await alts()
+
+  expect(alt).toContain('ninja -C build · 20% · ~0:')
+  expect(await ui.find({ type: 'Text', text: /^ninja -C build · 20\/100 · percent read from its output · running for/ })).toBeDefined()
+
+  // It stops moving: said after two minutes, in amber.
+  await h.clock.advance(125_000)
+  expect((await alts())[0]).toMatch(/^ninja -C build · 20% · ⚠ 2:/)
+  expect((await pictures(ui))[0]?.source).toContain('class="wrbd"')
+  expect(await ui.find({ type: 'Text', text: /nothing new for 2:/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a quiet server that never counted anything is not called still', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+  h.files.set('b1.output', 'Local: http://localhost:5173/\n')
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(400_000)
+  expect((await pictures(ui)).map(x => x.alt)).toEqual(['npm run dev · 6:40'])
+  await ui.unmount()
+})
+
+test('Stop asks once, then stops', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  await ui.press({ key: 'stop-c-b1' })
+  await h.clock.advance(1000)
+  expect(h.stopped).toEqual([])
+  expect(await ui.find({ type: 'Button', text: 'Sure? Stop' })).toBeDefined()
+
+  // Left alone, it forgets.
+  await h.clock.advance(6000)
+  expect(await ui.find({ type: 'Button', text: 'Sure? Stop' })).toBeUndefined()
+
+  await ui.press({ key: 'stop-c-b1' })
+  await ui.press({ key: 'stop-c-b1' })
+  await h.clock.advance(1000)
+  expect(h.stopped).toEqual(['b1'])
+  expect(await pictures(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('/pills stop lists what runs, and stops the one picked', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+
+  const none = await $.command.run({ command: 'pills', args: 'stop', ...RUN })
+
+  expect(none.text).toBe('Nothing is running in the background.')
+
+  await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
+  await h.clock.advance(1000)
+  await $.tool.call({ tool: 'Bash', command: 'npm run watch', run_in_background: true })
+  await h.clock.advance(1000)
+
+  const list = await $.command.run({ command: 'pills', args: 'stop', ...RUN })
+
+  expect(list.text).toMatch(/^1\. npm run dev · [\s\S]*\n2\. npm run watch · [\s\S]*\nStop: \/pills stop <1-2>$/)
+  expect(h.stopped).toEqual([])
+
+  const told = await $.command.run({ command: 'pills', args: 'stop 2', ...RUN })
+
+  expect(told.text).toBe('npm run watch: stopped.')
+  expect(h.stopped).toEqual(['b2'])
+})
+
+test('an agent says its model, its cost, and when it has no news', async ($, on) => {
+  const agent = {
+    id: 'a1', kind: 'local_agent', taskStatus: 'running', type: 'Explore', description: 'Code review', label: 'Reading',
+    startTime: 1_000_000, tokenCount: 1200, tokenSamples: [], model: 'claude-haiku-5-5', cost: { usd: 0.434 },
+  }
+  const h = harness(on, [agent])
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(3000)
+  expect(await ui.find({ type: 'Text', text: 'Reading · haiku 5.5 · 1.2k tokens · ≈$0.43 at API prices (estimate)' })).toBeDefined()
+  await h.clock.advance(303_000)
+  expect((await pictures(ui))[0]?.alt).toMatch(/^Code review · ⚠ 5:/)
+  agent.tokenCount = 1300
+  await h.clock.advance(2000)
+  expect((await pictures(ui))[0]?.alt).toMatch(/^Code review · 5:/)
+  await ui.unmount()
+})
+
+test('models by the name people use', () => {
+  expect([modelName('claude-haiku-5-5-20261001'), modelName('claude-opus-5-6'), modelName('claude-fable-5'), modelName('gpt-x')]).toEqual([
+    'haiku 5.5', 'opus 5.6', 'fable 5', 'gpt-x',
+  ])
 })

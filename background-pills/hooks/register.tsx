@@ -24,6 +24,7 @@
 // - Bash / PowerShell calls answered with a backgroundTaskId;
 // - task notifications (prompt.submit, origin task-notification) for each end;
 // - classic.Stop's background_tasks, the session's own list of what is in flight;
+// - the output file Claude Code names for each background command, for its percent;
 // - $.agent.list() for every other running agent, read every second;
 // - $.session.usage() and session.measure for the limits: no network of its own.
 // How long finished commands and workflows took is kept across sessions in
@@ -40,6 +41,7 @@ import { ALERT_AT, NO_LIMITS, WARN_AT, firstToRunOut, liveWindows, rememberedLim
 import { LANGUAGES, languageOf, say, speak } from './lang'
 import type { Language } from './lang'
 import { cells, characters, clip, isWide, printable } from './text'
+import { readProgress } from './progress'
 import { sleepMs } from './wait'
 import type {
   FinishedPill,
@@ -47,6 +49,7 @@ import type {
   Limits,
   LimitsMode,
   Place,
+  ShellProgress,
   Work,
   Live,
   LiveAgent,
@@ -64,6 +67,7 @@ const live = atom({ plugin: 'background-pills', key: 'live' } as const, NO_LIVE)
 const place = atom({ plugin: 'background-pills', key: 'place' } as const, 'above' as Place)
 
 const limits = atom({ plugin: 'background-pills', key: 'limits' } as const, NO_LIMITS)
+const asking = atom({ plugin: 'background-pills', key: 'asking' } as const, { key: '', at: 0 })
 const limitsMode = atom({ plugin: 'background-pills', key: 'limitsMode' } as const, 'auto' as LimitsMode)
 
 const TICK_MS = 1000
@@ -87,6 +91,16 @@ const READING_KEY = 'reading'
 const STATUS_GRACE_MS = 2500
 const HISTORY_RUNS = 5
 const HISTORY_KEYS = 80
+
+/** Output up to this long is read whole; of a longer one, the start and the end. */
+const WHOLE_BYTES = 128 * 1024
+const HEAD_BYTES = 16 * 1024
+const TAIL_BYTES = 64 * 1024
+/** A command that was counting and stops, or an agent with no news: said after this long. */
+const STILL_MS = 120_000
+const AGENT_STILL_MS = 300_000
+/** How long the first press of Stop waits for the second. */
+const SURE_MS = 5000
 
 const FRAMES = ['◐', '◓', '◑', '◒']
 const ORANGE = '#d97757'
@@ -319,11 +333,13 @@ export type Pill = {
   isFailed?: boolean
   /** Time left as a number, when there is a countdown. */
   leftMs?: number
-  /** How near a limit is: quiet, from 80%, from 95%. */
+  /** What `TaskStop` ends it by, when it can be stopped. */
+  taskId?: string
+  /** How near a limit is: quiet, from 80%, from 95%; `warn` for work that stands still too. */
   tone?: 'calm' | 'warn' | 'alert'
 }
 
-function workflowPill(w: TrackedWorkflow, now: number): Pill {
+function workflowPill(w: TrackedWorkflow, now: number, usd?: number): Pill {
   const p = workflowProgress(w)
   const fraction = p.fraction === undefined ? undefined : Math.max(p.fraction, w.peak ?? 0)
   const spent = now - w.startedAt
@@ -350,6 +366,8 @@ function workflowPill(w: TrackedWorkflow, now: number): Pill {
     detail.push(say('over'))
   }
 
+  if (usd !== undefined && usd > 0) detail.push(say('cost', { usd: dollars(usd) }))
+
   return {
     key: `w-${w.runId}`,
     kind: 'workflow',
@@ -359,7 +377,59 @@ function workflowPill(w: TrackedWorkflow, now: number): Pill {
     time,
     isCountdown,
     ...(isCountdown && left !== undefined ? { leftMs: left } : {}),
+    ...(w.taskId === undefined ? {} : { taskId: w.taskId }),
     detail: detail.join(' · '),
+  }
+}
+
+/** `0.43`, `12.10`; less than a cent is `0.01`, never nothing. */
+function dollars(usd: number): string {
+  return Math.max(0.01, usd).toFixed(2)
+}
+
+/** `claude-haiku-5-5-20261001` as people say it: `haiku 5.5`. */
+export function modelName(id: string): string {
+  const m = /^(?:.*[./])?claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?![\d])/.exec(id)
+
+  return m === null ? id : `${m[1]} ${m[2]}${m[3] === undefined ? '' : `.${m[3]}`}`
+}
+
+/** The time left by what the command prints: its own forecast, else its pace so far. */
+function leftByOutput(p: ShellProgress, now: number): number | undefined {
+  if (p.fraction >= 1) return undefined
+  if (p.endsAt !== undefined) return p.endsAt - now
+
+  const span = p.at - p.first.at
+  const moved = p.fraction - p.first.fraction
+
+  if (span < 5000 || moved < 0.03) return undefined
+
+  return p.at + ((1 - p.fraction) * span) / moved - now
+}
+
+/** A command that says how far it is: its own percent, before any guess. */
+function countingPill(s: TrackedShell, p: ShellProgress, pill: Pill, now: number): Pill {
+  const fraction = Math.min(0.99, p.fraction)
+  const quiet = now - Math.max(p.at, s.grewAt ?? 0)
+  const isStill = quiet >= STILL_MS && p.fraction < 1
+  const known = leftByOutput(p, now)
+  const usualLeft = s.expectedMs === undefined || !s.isExactStart ? undefined : s.expectedMs - (now - s.startedAt)
+  const left = isStill ? undefined : (known ?? usualLeft)
+  const detail = [
+    clip(s.command, 80),
+    ...(p.count === undefined ? [] : [p.count]),
+    say('read'),
+    ...(isStill ? [say('still', { time: clock(quiet) })] : []),
+    say('running', { time: since(s.isExactStart, now - s.startedAt) }),
+  ]
+
+  return {
+    ...pill,
+    fraction,
+    percent: `${Math.floor(fraction * 100)}%`,
+    detail: detail.join(' · '),
+    ...(left !== undefined && left > 0 ? { time: `~${clock(left, Math.ceil)}`, isCountdown: true, leftMs: left } : {}),
+    ...(isStill ? { time: `⚠ ${clock(quiet)}`, tone: 'warn' as const } : {}),
   }
 }
 
@@ -379,18 +449,26 @@ function shellPill(s: TrackedShell, now: number): Pill {
     name: clip(s.command, NAME_MAX),
     time: since(s.isExactStart, spent),
     isCountdown: false,
+    taskId: s.id,
     detail: `${clip(s.command, 80)} · ${how} · ${say('running', { time: since(s.isExactStart, spent) })}`,
   }
+
+  if (s.progress !== undefined) return countingPill(s, s.progress, pill, now)
 
   if (expected === undefined || !s.isExactStart) return pill
 
   const left = expected - spent
 
   if (left <= 0) {
+    // Well over its usual time and silent: worth a look. One that never ran before may just be quiet.
+    const quiet = now - (s.grewAt ?? s.startedAt)
+    const isStill = s.expectedFrom === 'history' && spent > expected * 1.5 && quiet >= STILL_MS
+
     return {
       ...pill,
-      time: `+${clock(-left)}`,
-      detail: `${pill.detail} · ${say('over')}`,
+      time: isStill ? `⚠ +${clock(-left)}` : `+${clock(-left)}`,
+      ...(isStill ? { tone: 'warn' as const } : {}),
+      detail: `${pill.detail} · ${say('over')}${isStill ? ` · ${say('still', { time: clock(quiet) })}` : ''}`,
     }
   }
 
@@ -410,15 +488,25 @@ function agentPill(a: LiveAgent, now: number): Pill {
   const lines = a.label.split('\n').map(x => x.trim()).filter(x => x !== '')
   const latest = lines[lines.length - 1]
   const doing = latest !== undefined && latest !== a.description ? clip(latest, 100) : undefined
+  const quiet = a.newsAt === undefined ? 0 : now - a.newsAt
+  const isStill = quiet >= AGENT_STILL_MS
 
   return {
     key: `a-${a.id}`,
     kind: 'agent',
     start: a.startTime,
     name: clip(a.description, NAME_MAX),
-    time: since(a.isExactStart !== false, now - a.startTime),
+    time: isStill ? `⚠ ${clock(quiet)}` : since(a.isExactStart !== false, now - a.startTime),
     isCountdown: false,
-    detail: [doing, a.tokenCount > 0 ? say('tokens', { n: tokens(a.tokenCount) }) : say('starting')]
+    taskId: a.id,
+    ...(isStill ? { tone: 'warn' as const } : {}),
+    detail: [
+      doing,
+      isStill ? say('still', { time: clock(quiet) }) : undefined,
+      a.model === undefined ? undefined : modelName(a.model),
+      a.tokenCount > 0 ? say('tokens', { n: tokens(a.tokenCount) }) : say('starting'),
+      a.usd === undefined || a.usd <= 0 ? undefined : say('cost', { usd: dollars(a.usd) }),
+    ]
       .filter((x): x is string => x !== undefined)
       .join(' · '),
   }
@@ -452,7 +540,7 @@ function isFresh(f: FinishedPill, now: number): boolean {
  */
 export function buildPills(l: Work, lv: Live, now: number): Pill[] {
   const pills = [
-    ...l.workflows.map(w => workflowPill(w, now)),
+    ...l.workflows.map(w => workflowPill(w, now, lv.workflowUsd?.[w.runId])),
     ...lv.agents.map(a => agentPill(a, now)),
     ...l.shells.map(s => shellPill(s, now)),
     ...(l.finished ?? []).filter(f => isFresh(f, now)).map(donePill),
@@ -686,7 +774,7 @@ export function textWidth(text: string, isBold = false, font = 12.5): number {
   let w = 0
 
   for (const c of characters(text)) {
-    if (isWide(c)) w += 12.8
+    if (isWide(c) || c === '⚠') w += 12.8
     // Cyrillic and Greek run wider than Latin; so do Devanagari, Thai and Arabic.
     else if (/[\u0370-\u052f]/.test(c)) w += /\p{Lu}/u.test(c) ? 9.2 : 7.6
     else if (/[\u0900-\u097f]/.test(c)) w += 9.6
@@ -982,7 +1070,118 @@ async function saveDurations($: Dollar, durations: ReadonlyArray<readonly [strin
   await $.store.set(HISTORY_KEY, h)
 }
 
+/** The folder Claude Code writes the outputs of this session's commands to, once one is named. */
+let outputDir: string | undefined
+
+/** The file a background command's answer says its output goes to. */
+export function outputFileOf(result: unknown, text: string | undefined): string | undefined {
+  const named = (result as { backgroundOutputPath?: unknown } | undefined)?.backgroundOutputPath
+
+  if (typeof named === 'string' && named !== '') return named
+
+  return /Output is being written to: (.+?\.output)\b/.exec(text ?? '')?.[1]
+}
+
+/** Reads what the running commands printed since the last look, for how far they are. */
+async function readOutputs($: Dollar): Promise<void> {
+  const { shells } = await read($, work)
+  const seen = new Map<string, Partial<TrackedShell>>()
+
+  for (const s of shells.slice(-12)) {
+    // A wait's end is exact already.
+    if (s.expectedFrom === 'command') continue
+
+    const file = s.outputFile ?? (outputDir === undefined ? undefined : joinPath(outputDir, `${s.id}.output`))
+
+    if (file === undefined) continue
+
+    try {
+      const { size } = await $.fs.stat(file)
+
+      if (size === s.size) continue
+
+      const isWhole = size <= WHOLE_BYTES
+      const text = await $.fs.read(file, isWhole ? { offset: 0, length: WHOLE_BYTES } : { offset: size - TAIL_BYTES, length: TAIL_BYTES })
+      const head = isWhole ? '' : await $.fs.read(file, { offset: 0, length: HEAD_BYTES })
+      const now = await $.clock.now()
+      const r = readProgress(text, head)
+      const was = s.progress
+
+      seen.set(s.id, {
+        size,
+        grewAt: now,
+        progress:
+          r === undefined
+            ? undefined
+            : {
+                fraction: r.fraction,
+                ...(r.count === undefined ? {} : { count: r.count }),
+                at: now,
+                ...(r.leftMs === undefined ? {} : { endsAt: now + r.leftMs }),
+                // Less than before: another part of the command, with a pace of its own.
+                first: was === undefined || r.fraction < was.fraction ? { at: now, fraction: r.fraction } : was.first,
+              },
+      })
+    } catch {
+      // Not there yet, or gone: the pill goes by the clock.
+    }
+  }
+
+  if (seen.size === 0) return
+
+  await update($, work, t => ({
+    ...t,
+    shells: t.shells.map(s => {
+      const news = seen.get(s.id)
+
+      if (news === undefined) return s
+
+      const { progress: _, ...rest } = s
+      const { progress, ...more } = news
+
+      return { ...rest, ...more, ...(progress === undefined ? {} : { progress }) }
+    }),
+  }))
+}
+
+/** Stops a piece of work the way Claude would. */
+async function stopTask($: Dollar, taskId: string): Promise<boolean> {
+  try {
+    const ran = await $.tool.call({ tool: 'TaskStop', task_id: taskId })
+    const isStopped = ran.deny === undefined && ran.isError !== true
+
+    // This plugin's own hook does not hear its own call.
+    if (isStopped) await update($, work, t => dropTasks(t, new Set([taskId])))
+
+    return isStopped
+  } catch {
+    return false
+  } finally {
+    soon($)
+  }
+}
+
+/** A press on a pill's Stop: the first one asks, the second one stops. */
+async function pressStop($: Dollar, p: Pill): Promise<void> {
+  if (p.taskId === undefined) return
+
+  const now = await $.clock.now()
+  const asked = await read($, asking)
+
+  if (asked.key !== p.key || now - asked.at > SURE_MS) {
+    await update($, asking, () => ({ key: p.key, at: now }))
+
+    return
+  }
+
+  await update($, asking, () => ({ key: '', at: 0 }))
+
+  if (!(await stopTask($, p.taskId))) $.ui.toast(say('notStopped', { name: p.name }))
+}
+
 async function refresh($: Dollar): Promise<void> {
+  await readOutputs($).catch(() => undefined)
+
   const l = await read($, work)
   let listed: AgentInfo[] = []
 
@@ -1015,8 +1214,19 @@ async function refresh($: Dollar): Promise<void> {
         ...(isKnown ? {} : { isExactStart: false }),
         tokenCount: typeof a.tokenCount === 'number' ? a.tokenCount : 0,
         tokenSamples: Array.isArray(a.tokenSamples) ? a.tokenSamples.slice(-16) : [],
+        ...(typeof a.model === 'string' ? { model: a.model } : {}),
+        ...(typeof a.cost?.usd === 'number' ? { usd: a.cost.usd } : {}),
+        newsAt: had !== undefined && had.tokenCount === a.tokenCount && had.label === a.label ? (had.newsAt ?? now) : now,
       }
     })
+
+  const workflowUsd: Record<string, number> = {}
+
+  for (const w of l.workflows) {
+    const usd = listed.reduce((sum, a) => sum + (w.agents[a.id] === undefined ? 0 : (a.cost?.usd ?? 0)), 0)
+
+    if (usd > 0) workflowUsd[w.runId] = usd
+  }
 
   // An agent that left the running list turns green for a moment, or red when it failed.
   const running = new Set(agents.map(a => a.id))
@@ -1063,7 +1273,7 @@ async function refresh($: Dollar): Promise<void> {
   // a limit's pill has something new to say.
   if (isBusy || before.agents.length > 0 || before.now === 0 || said !== limitsSaid) {
     limitsSaid = said
-    await update($, live, () => ({ now, agents }))
+    await update($, live, () => ({ now, agents, workflowUsd }))
   }
 
   busySince = isShowing ? (busySince === 0 ? now : busySince) : 0
@@ -1078,7 +1288,7 @@ async function refresh($: Dollar): Promise<void> {
   const isInText = where === 'below' || (!isDrawn && now - busySince >= STATUS_GRACE_MS)
   const text =
     isShowing && isInText
-      ? statusText(buildPills(l, { now, agents }, now), now, shownLimits)
+      ? statusText(buildPills(l, { now, agents, workflowUsd }, now), now, shownLimits)
       : undefined
 
   if (!hasShownStatus || text !== shownStatus) {
@@ -1205,7 +1415,7 @@ async function registerCommand($: Dollar): Promise<void> {
   await $.command.register({
     name: 'pills',
     description: say('about'),
-    argumentHint: '[above | below | right | limits on|off|auto | lang <code>|auto]',
+    argumentHint: '[above | below | right | limits on|off|auto | stop | lang <code>|auto]',
   })
 }
 
@@ -1324,7 +1534,8 @@ export const register: Register = on => {
     bandDrawnAt = now
 
     const table = $.ui.resolve(e)
-    const { Box, Text } = table
+    const { Box, Button, Text } = table
+    const asked = await read($, asking)
     const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
     const frame = FRAMES[Math.floor(now / 1000) % 4] ?? '◐'
 
@@ -1362,6 +1573,14 @@ export const register: Register = on => {
               <Text dimColor wrap="truncate-end">
                 {p.detail}
               </Text>
+              {p.taskId === undefined ? null : (
+                <Button
+                  key={`stop-${p.key}`}
+                  plain
+                  label={say(asked.key === p.key && now - asked.at <= SURE_MS ? 'sure' : 'stop')}
+                  onPress={() => pressStop($, p)}
+                />
+              )}
             </Box>
           </Box>
         ))}
@@ -1457,6 +1676,25 @@ export const register: Register = on => {
       return answer(`${say(picked ?? (await read($, limitsMode)))}\n/pills limits on | off | auto`)
     }
 
+    const stop = /^(?:stop|list)(?:\s+(\d+))?$/.exec(word)
+
+    if (stop !== null) {
+      const { pills } = await row($)
+      const running = pills.filter(p => p.taskId !== undefined)
+
+      if (running.length === 0) return answer(say('idle'))
+
+      const picked = stop[1] === undefined ? undefined : running[Number(stop[1]) - 1]
+
+      if (picked?.taskId !== undefined) {
+        return answer(say((await stopTask($, picked.taskId)) ? 'stopped' : 'notStopped', { name: picked.name }))
+      }
+
+      return answer(
+        [...running.map((p, i) => `${i + 1}. ${pillAlt(p)}\n   ${p.detail}`), `${say('stop')}: /pills stop ${running.length === 1 ? '1' : `<1-${running.length}>`}`].join('\n'),
+      )
+    }
+
     const lang = /^lang(?:uage)?(?:\s+(.+))?$/.exec(word)
 
     if (lang !== null) {
@@ -1476,12 +1714,16 @@ export const register: Register = on => {
       return answer(`${say('language')} ${say('kept')}`)
     }
 
+    const spent = await $.session.usage().then(u => u.cost?.usd, () => undefined)
+
     return answer(
       [
         say(await read($, place)),
         `${say('place')}: /pills above | below | right`,
         `${say('limits')}: /pills limits on | off | auto`,
+        `${say('stop')}: /pills stop`,
         `${say('languages')}: /pills lang auto | it | es | fr | de | …`,
+        ...(spent === undefined ? [] : [say('cost', { usd: dollars(spent) })]),
       ].join('\n'),
     )
   })
@@ -1624,12 +1866,21 @@ export const register: Register = on => {
       const command = typeof e.command === 'string' ? e.command : ''
       const slept = sleepMs(command)
       const before = slept === undefined ? usual(await readHistory($), historyKey('cmd', command)) : undefined
-      const shell: TrackedShell =
-        slept !== undefined
-          ? { id, command, startedAt: now, isExactStart: true, expectedMs: slept, expectedFrom: 'command' }
+      const outputFile = outputFileOf(ran.result, ran.text)
+      const shell: TrackedShell = {
+        id,
+        command,
+        startedAt: now,
+        isExactStart: true,
+        ...(outputFile === undefined ? {} : { outputFile }),
+        ...(slept !== undefined
+          ? { expectedMs: slept, expectedFrom: 'command' as const }
           : before !== undefined
-            ? { id, command, startedAt: now, isExactStart: true, expectedMs: before, expectedFrom: 'history' }
-            : { id, command, startedAt: now, isExactStart: true }
+            ? { expectedMs: before, expectedFrom: 'history' as const }
+            : {}),
+      }
+
+      if (outputFile !== undefined) outputDir = outputFile.replace(/[\\/][^\\/]*$/, '')
 
       await update($, work, t =>
         t.shells.some(s => s.id === id) ? t : { ...t, shells: [...t.shells, shell] },
