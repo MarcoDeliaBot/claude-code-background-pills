@@ -76,7 +76,8 @@ In the desktop app, what a mod draws above the message box sits on a grey panel.
 panel, and a mod cannot turn it off; under the message box there is none.
 
 `/pills right` puts them in the free space **to the right** of the message box, with no panel: small
-outlined pills, one on top of the other, three at most. They show no detail there. With a narrow
+outlined pills, one on top of the other, three at most. They show no detail there. A limit under
+80% is grey there, so that it does not draw the eye; from 80% it is amber, from 95% red. With a narrow
 window or a side panel open there may be no room: then they are written under the message box. It
 needs Claude Code 2.1.331 or later.
 

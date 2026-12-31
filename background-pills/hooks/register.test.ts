@@ -918,3 +918,39 @@ test('beside the box: three rows at most, work first; bars go, then the end of n
   expect(many?.rows.map(r => r.name)).toEqual(['a', 'b'])
   expect(many?.hidden).toBe(2)
 })
+
+// ---------------------------------------------------------------- 0.8.1
+
+test('beside the box a limit under 80% is grey', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'seven_day', percentUsed: 50, resetsAt: at(68 * HOUR) }])
+
+  h.store.set('limits', 'on')
+  h.store.set('position', 'right')
+  await $.session.start(START)
+
+  const beside = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+
+  await h.clock.advance(5000)
+  expect((await beside.find({ type: 'Text', text: '▰▰▰▱▱▱' }))?.props.color).toBe('subtle')
+  expect((await beside.find({ type: 'Text', text: '2d 20h' }))?.props.color).toBe('subtle')
+  expect((await beside.find({ type: 'Text', text: '50%' }))?.props.color).toBe(undefined)
+  expect((await beside.find({ type: 'Box', key: 'l-seven_day' }))?.props.borderColor).toBe('subtle')
+  expect((await beside.find({ type: 'Box', key: 'l-seven_day' }))?.props.borderDimColor).toBe(true)
+  await beside.unmount()
+})
+
+test('beside the box a limit from 80% has an undimmed amber outline', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'seven_day', percentUsed: 84, resetsAt: at(68 * HOUR) }])
+
+  h.store.set('limits', 'on')
+  h.store.set('position', 'right')
+  await $.session.start(START)
+
+  const beside = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+
+  await h.clock.advance(5000)
+  expect((await beside.find({ type: 'Text', text: '84%' }))).toBeDefined()
+  expect((await beside.find({ type: 'Box', key: 'l-seven_day' }))?.props.borderColor).toBe('warning')
+  expect((await beside.find({ type: 'Box', key: 'l-seven_day' }))?.props.borderDimColor).toBe(false)
+  await beside.unmount()
+})
