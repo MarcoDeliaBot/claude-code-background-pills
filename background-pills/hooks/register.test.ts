@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
-import { NO_LIMITS, firstToRunOut, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
+import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
 import { clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { cells, clip } from './text'
 
@@ -801,4 +801,52 @@ test('with both limits, the warning names the one that ends first', () => {
   expect(firstToRunOut(both(80, 50), now)?.name).toBe('5h limit')
   expect(firstToRunOut(both(10, 99.9), now)?.name).toBe('week limit')
   expect(firstToRunOut(both(10, 50), now)).toBe(undefined)
+})
+
+// ---------------------------------------------------------------- 0.7.2
+
+test('a new session shows the last limits read at once, then its own', async ($, on) => {
+  const h = harness(on)
+  const kept = (kind: string, percentUsed: number, resetIn: number) => ({ kind, percentUsed, resetsAt: 1_000_000 + resetIn })
+
+  h.store.set('limits', 'on')
+  // The 5-hour window has started over since: its old figure stays out.
+  h.store.set('reading', { at: 1_000_000 - 10 * MIN, windows: [kept('five_hour', 70, -MIN), kept('seven_day', 49, 69 * HOUR)] })
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['week limit · ~49% · 2d 21h'])
+  expect(await ui.find({ type: 'Text', text: /weekly limit: ~49% used .* last read 11m ago$/ })).toBeDefined()
+
+  await $.session.measure(measured([{ kind: 'seven_day', percentUsed: 51, resetsAt: at(69 * HOUR) }]))
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['week limit · 51% · 2d 21h'])
+  expect(h.store.get('reading')).toMatchObject({ windows: [{ kind: 'seven_day', percentUsed: 51 }] })
+  await ui.unmount()
+})
+
+test('a session with no limits of its own drops the remembered ones at its first response', async ($, on) => {
+  const h = harness(on)
+
+  h.store.set('limits', 'on')
+  h.store.set('reading', { at: 0, windows: [{ kind: 'seven_day', percentUsed: 49, resetsAt: 1_000_000 + DAY }] })
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  expect((await pictures(ui)).length).toBe(1)
+  await $.session.measure(measured([]))
+  await h.clock.advance(1000)
+  expect(await pictures(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('a remembered reading that makes no sense is left alone', () => {
+  for (const kept of [undefined, null, 'x', {}, { at: 1, windows: 'x' }, { at: 1, windows: [null, { kind: 'spend' }] }, { at: 99, windows: [] }]) {
+    expect(rememberedLimits(kept, 50)).toBe(undefined)
+  }
 })

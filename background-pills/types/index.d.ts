@@ -91,6 +91,8 @@ export type Limits = {
   windows: LimitWindow[]
   samples: Array<{ at: number; used: number }>
   week?: Array<{ at: number; used: number }>
+  /** Set while they are those of an earlier session: when they were read. */
+  readAt?: number
 }
 
 /** When the limits' pills show. */

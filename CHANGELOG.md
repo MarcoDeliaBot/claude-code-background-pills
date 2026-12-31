@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- The limits show as soon as a session starts. They used to wait for Claude's first response, even
+  after `/pills limits on`. Until that response they are the last ones read, marked with a `~`.
+
 ## 0.7.1
 
 - The weekly limit warns too: a pill's detail says when it may run out before that work ends, and
