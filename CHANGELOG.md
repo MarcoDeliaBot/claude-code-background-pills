@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- The weekly limit warns too: a pill's detail says when it may run out before that work ends, and
+  its own detail says when it would run out before its reset. Until now only the 5-hour limit did,
+  so plans without one had no warning.
+
 ## 0.7.0
 
 New

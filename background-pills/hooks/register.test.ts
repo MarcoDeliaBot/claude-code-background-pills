@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
-import { NO_LIMITS, runsOutAt, takeLimits, until } from './limits'
+import { NO_LIMITS, firstToRunOut, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
 import { clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { cells, clip } from './text'
 
@@ -736,4 +736,69 @@ test('waits: only a command made of waits states its length', () => {
 test('the fingerprint is SHA-256', () => {
   expect(sha256('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
   expect(sha256('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+})
+
+// ---------------------------------------------------------------- 0.7.1
+
+const DAY = 24 * HOUR
+
+test('the weekly limit alone, as on plans with no 5-hour one: work that would end after it says so', async ($, on) => {
+  // Six days in, 99% used: 1% left lasts about an hour and a half.
+  const h = harness(on, [], [{ kind: 'seven_day', percentUsed: 99, resetsAt: at(DAY) }])
+
+  await $.session.start(START)
+  await $.tool.call(background('sleep 3h'))
+  await $.tool.call(background('sleep 5m'))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  expect(await ui.find({ type: 'Text', text: /^sleep 3h .* the week limit may run out first, in ~1h 28m \(estimate\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^sleep 5m .* may run out first/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /weekly limit: 99% used .* at this pace it runs out in ~1h 28m \(estimate\)$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the weekly pace is the week so far; the last half hour counts only for work running now', () => {
+  const now = 1_000_000
+  const week = (percentUsed: number, left: number) => [{ kind: 'seven_day', percentUsed, resetsAt: at(left) }]
+
+  // 49% with 2 days and 21 hours to go lasts: nothing to say.
+  expect(weekRunsOutAt(takeLimits(NO_LIMITS, week(49, 69 * HOUR), now), now)).toBe(undefined)
+  // Less than a day in: too little to tell.
+  expect(weekRunsOutAt(takeLimits(NO_LIMITS, week(30, 6.5 * DAY), now), now)).toBe(undefined)
+  // 60% in two days: the other 40% goes in a day and a third.
+  expect(Math.round(weekRunsOutAt(takeLimits(NO_LIMITS, week(60, 5 * DAY), now), now) ?? 0)).toBe(Math.round(now + (4 / 3) * DAY))
+
+  // Two points in ten minutes near the end: twenty minutes for work, more for the week.
+  const one = takeLimits(NO_LIMITS, week(94, 69 * HOUR), now)
+  const later = now + 10 * MIN
+  const two = takeLimits(one, week(96, 69 * HOUR), later)
+
+  expect(Math.round(weekRunsOutAt(two, later, true) ?? 0)).toBe(Math.round(later + 20 * MIN))
+  expect(weekRunsOutAt(two, later) ?? 0).toBeGreaterThan(later + 3 * HOUR)
+
+  // One step alone is no pace.
+  const step = takeLimits(one, week(95, 69 * HOUR), later)
+
+  expect(weekRunsOutAt(step, later, true)).toBe(weekRunsOutAt(step, later))
+
+  expect(weekRunsOutAt(takeLimits(NO_LIMITS, week(100, DAY), now), now)).toBe(now)
+})
+
+test('with both limits, the warning names the one that ends first', () => {
+  const now = 1_000_000
+  const both = (five: number, week: number) =>
+    takeLimits(
+      NO_LIMITS,
+      [
+        { kind: 'five_hour', percentUsed: five, resetsAt: at(3 * HOUR) },
+        { kind: 'seven_day', percentUsed: week, resetsAt: at(DAY) },
+      ],
+      now,
+    )
+
+  expect(firstToRunOut(both(80, 50), now)?.name).toBe('5h limit')
+  expect(firstToRunOut(both(10, 99.9), now)?.name).toBe('week limit')
+  expect(firstToRunOut(both(10, 50), now)).toBe(undefined)
 })

@@ -86,8 +86,12 @@ export type Place = 'above' | 'below'
 /** One window of the plan's limits; `resetsAt` in ms since the epoch. */
 export type LimitWindow = { kind: 'five_hour' | 'seven_day'; percentUsed: number; resetsAt?: number }
 
-/** The limits as last read, and the 5-hour one's readings of the last half hour. */
-export type Limits = { windows: LimitWindow[]; samples: Array<{ at: number; used: number }> }
+/** The limits as last read, and the last half hour of readings: the 5-hour one's in `samples`, the weekly one's in `week`. */
+export type Limits = {
+  windows: LimitWindow[]
+  samples: Array<{ at: number; used: number }>
+  week?: Array<{ at: number; used: number }>
+}
 
 /** When the limits' pills show. */
 export type LimitsMode = 'on' | 'off' | 'auto'

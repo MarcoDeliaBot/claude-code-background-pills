@@ -55,8 +55,9 @@ counted in a last `+N`; point at it for their names.
 
 - The two pills show while work runs. From **80%** used a pill turns orange and stays, even with
   nothing running; from **95%** it turns red.
-- When the 5-hour limit, at the pace so far, would run out before a piece of work ends, that
-  work's detail says so. It is an estimate.
+- When a limit, at the pace so far, would run out before a piece of work ends, that work's
+  detail says so, and names the limit. It is an estimate.
+- Some plans have no 5-hour limit: there only the weekly pill shows, with the same warning.
 - When the row is full, work comes first: a limit under 80% gives up its place.
 - `/pills limits on` shows them always, `/pills limits off` never, `/pills limits auto` goes back
   to the start. The choice is kept for new sessions.
@@ -113,6 +114,8 @@ The change applies to sessions started after it.
   (`~`) from the same command's earlier runs when it does anything else (`sleep 5; npm test`).
 - **Limits:** the figures Claude Code itself reads from its last response. The pace is that of the
   last half hour, or of the whole 5-hour window while there are fewer than 5 minutes of readings.
+  For the weekly limit it is that of the week so far, once a day of it has passed; for work that is
+  running now, the last half hour when that is faster.
 - **Over time:** when work runs past its expected length, the countdown becomes `+0:40`.
 - **`≥` in front of a time:** the work was already running when the mod first saw it.
 
