@@ -768,14 +768,14 @@ test('the weekly pace is the week so far; the last half hour counts only for wor
   // Less than a day in: too little to tell.
   expect(weekRunsOutAt(takeLimits(NO_LIMITS, week(30, 6.5 * DAY), now), now)).toBe(undefined)
   // 60% in two days: the other 40% goes in a day and a third.
-  expect(weekRunsOutAt(takeLimits(NO_LIMITS, week(60, 5 * DAY), now), now)).toBeCloseTo(now + (4 / 3) * DAY, -2)
+  expect(Math.round(weekRunsOutAt(takeLimits(NO_LIMITS, week(60, 5 * DAY), now), now) ?? 0)).toBe(Math.round(now + (4 / 3) * DAY))
 
   // Two points in ten minutes near the end: twenty minutes for work, more for the week.
   const one = takeLimits(NO_LIMITS, week(94, 69 * HOUR), now)
   const later = now + 10 * MIN
   const two = takeLimits(one, week(96, 69 * HOUR), later)
 
-  expect(weekRunsOutAt(two, later, true)).toBeCloseTo(later + 20 * MIN, -2)
+  expect(Math.round(weekRunsOutAt(two, later, true) ?? 0)).toBe(Math.round(later + 20 * MIN))
   expect(weekRunsOutAt(two, later) ?? 0).toBeGreaterThan(later + 3 * HOUR)
 
   // One step alone is no pace.
