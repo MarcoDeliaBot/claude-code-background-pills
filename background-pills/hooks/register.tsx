@@ -35,7 +35,7 @@ import type { AgentInfo, EngineInterface, Register } from 'claude-code'
 export { sleepMs } from './wait'
 
 import { sha256 } from './hash'
-import { ALERT_AT, NO_LIMITS, WARN_AT, liveWindows, runsOutAt, takeLimits, until } from './limits'
+import { ALERT_AT, NO_LIMITS, WARN_AT, firstToRunOut, liveWindows, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
 import { cells, characters, clip, isWide, printable } from './text'
 import { sleepMs } from './wait'
 import type {
@@ -465,18 +465,17 @@ const LIMIT_NAMES = {
 export function limitPills(l: Limits, mode: LimitsMode, isBusy: boolean, now: number): Pill[] {
   if (mode === 'off') return []
 
-  const out = runsOutAt(l, now)
-
   return liveWindows(l, now)
     .filter(w => mode === 'on' || isBusy || w.percentUsed >= WARN_AT)
     .map(w => {
       const { short, long } = LIMIT_NAMES[w.kind]
       const percent = `${Math.floor(w.percentUsed)}%`
       const left = w.resetsAt === undefined ? undefined : until(w.resetsAt - now)
+      const out = w.kind === 'five_hour' ? runsOutAt(l, now) : weekRunsOutAt(l, now)
       const detail = [`${long}: ${percent} used`]
 
       if (left !== undefined) detail.push(`resets in ${left}`)
-      if (w.kind === 'five_hour' && out !== undefined && w.percentUsed < 100) {
+      if (out !== undefined && w.percentUsed < 100) {
         detail.push(`at this pace it runs out in ~${until(out - now)} (estimate)`)
       }
 
@@ -495,19 +494,19 @@ export function limitPills(l: Limits, mode: LimitsMode, isBusy: boolean, now: nu
     })
 }
 
-/** Says, in the detail of work that ends after the 5-hour limit does, that the limit comes first. */
+/** Says, in the detail of work that ends after a limit does, that the limit comes first. */
 export function withLimitWarning(pills: readonly Pill[], l: Limits, now: number): Pill[] {
-  const out = runsOutAt(l, now)
+  const first = firstToRunOut(l, now)
 
   return pills.map(p =>
-    out === undefined || p.leftMs === undefined || now + p.leftMs <= out
+    first === undefined || p.leftMs === undefined || now + p.leftMs <= first.at
       ? p
       : {
           ...p,
           detail:
-            out <= now
-              ? `${p.detail} · 5h limit reached`
-              : `${p.detail} · the 5h limit may run out first, in ~${until(out - now)} (estimate)`,
+            first.at <= now
+              ? `${p.detail} · ${first.name} reached`
+              : `${p.detail} · the ${first.name} may run out first, in ~${until(first.at - now)} (estimate)`,
         },
   )
 }
