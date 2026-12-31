@@ -20,6 +20,8 @@ it runs.
 - The row sits above the message box by default. `/pills below` moves it under the message box,
   where it is text with a small bar; `/pills right` puts small pills beside it, where there is room; `/pills above` brings it back. The choice is
   kept for new sessions.
+- It speaks 24 languages: that of Claude Code or of the computer, or the one picked with
+  `/pills lang it`.
 - Background tasks that only wait, such as monitors and live updates, get no pill.
 
 Install: `/plugin install background-pills --marketplace MarcoDeliaBot/claude-code-background-pills`

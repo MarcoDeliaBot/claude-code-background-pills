@@ -4,13 +4,19 @@ import type { On } from 'claude-code'
 import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
 import { besideRows, clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { LANGUAGES, languageOf } from './lang'
 import { cells, clip } from './text'
 
 type Reading = { kind: string; percentUsed: number; resetsAt?: string }
 type FakeAgent = { taskStatus: string } & Record<string, unknown>
 
 /** The world beneath the mod: the status line, the running agents, a store, a clock. */
-function harness(on: On, agents: FakeAgent[] = [], rateLimits: Reading[] = []) {
+function harness(
+  on: On,
+  agents: FakeAgent[] = [],
+  rateLimits: Reading[] = [],
+  { locale = 'en_US.UTF-8', settings = {} }: { locale?: string; settings?: Record<string, unknown> } = {},
+) {
   const lines: Array<string | undefined> = []
   const store = new Map<string, unknown>()
   let n = 0
@@ -31,6 +37,9 @@ function harness(on: On, agents: FakeAgent[] = [], rateLimits: Reading[] = []) {
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits } as never }))
   on('session.measure', (_$, e) => ({ changed: e.changed }))
   on('command.register', () => ({ value: { command: 'pills' } }))
+  // The computer's language, whatever it is where the tests run.
+  on('env.get', (_$, e) => ({ value: e.name === 'LC_ALL' ? locale : undefined }))
+  on('settings.read', () => ({ value: settings }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => ({
     result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${++n}` },
@@ -326,7 +335,7 @@ test('/pills below moves the row under the message box, /pills above brings it b
 
   const moved = await $.command.run({ command: 'pills', args: 'below', ...RUN })
 
-  expect(moved.text).toBe('Background pills now show below the message box. The choice is kept for new sessions.')
+  expect(moved.text).toBe('The background pills show below the message box. The choice is kept for new sessions.')
   expect(h.store.get('position')).toBe('below')
 
   await h.clock.advance(1000)
@@ -340,7 +349,9 @@ test('/pills below moves the row under the message box, /pills above brings it b
 
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
-  expect(told.text).toBe('Background pills show above the message box. Type /pills above, /pills below or /pills right to move them, /pills limits on, off or auto for the plan limits.')
+  expect(told.text).toBe(
+    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nLanguage: /pills lang auto | it | es | fr | de | …',
+  )
   await h.clock.advance(1000)
   expect(h.last()).toBe(undefined)
   await band.unmount()
@@ -600,7 +611,7 @@ test('A. no reading, no limit pill; /pills limits on, off, auto is kept', async 
   const told = await $.command.run({ command: 'pills', args: 'limits', ...RUN })
 
   expect(told.text).toBe(
-    'The 5-hour and weekly limits show while work runs, and at any time from 80% used. Change it with /pills limits on, off or auto.',
+    'The 5-hour and weekly limits show while work runs, and at any time from 80% used.\n/pills limits on | off | auto',
   )
   await ui.unmount()
 })
@@ -671,7 +682,7 @@ test('C. work that would end after the 5-hour limit says so, as an estimate', as
 
   await h.clock.advance(1000)
   // 80% in 2 hours: the last 20% goes in half an hour.
-  expect(await ui.find({ type: 'Text', text: /^sleep 2h .* the 5h limit may run out first, in ~30m \(estimate\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^sleep 2h .* the 5-hour limit may run out first, in ~30m \(estimate\)$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^sleep 5m .* may run out first/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -730,7 +741,7 @@ test('the weekly limit alone, as on plans with no 5-hour one: work that would en
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
   await h.clock.advance(1000)
-  expect(await ui.find({ type: 'Text', text: /^sleep 3h .* the week limit may run out first, in ~1h 28m \(estimate\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^sleep 3h .* the weekly limit may run out first, in ~1h 28m \(estimate\)$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^sleep 5m .* may run out first/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /weekly limit: 99% used .* at this pace it runs out in ~1h 28m \(estimate\)$/ })).toBeDefined()
   await ui.unmount()
@@ -775,8 +786,8 @@ test('with both limits, the warning names the one that ends first', () => {
       now,
     )
 
-  expect(firstToRunOut(both(80, 50), now)?.name).toBe('5h limit')
-  expect(firstToRunOut(both(10, 99.9), now)?.name).toBe('week limit')
+  expect(firstToRunOut(both(80, 50), now)?.name).toBe('5-hour limit')
+  expect(firstToRunOut(both(10, 99.9), now)?.name).toBe('weekly limit')
   expect(firstToRunOut(both(10, 50), now)).toBe(undefined)
 })
 
@@ -879,7 +890,7 @@ test('/pills right draws the pills beside the message box, and nothing above or 
 
   const told = await $.command.run({ command: 'pills', args: 'right', ...RUN })
 
-  expect(told.text).toBe('Background pills now show to the right of the message box. The choice is kept for new sessions.')
+  expect(told.text).toBe('The background pills show to the right of the message box. The choice is kept for new sessions.')
   expect(h.store.get('position')).toBe('right')
   await h.clock.advance(5000)
   expect(await pictures(band)).toEqual([])
@@ -953,4 +964,85 @@ test('beside the box a limit from 80% has an undimmed amber outline', async ($, 
   expect((await beside.find({ type: 'Box', key: 'l-seven_day' }))?.props.borderColor).toBe('warning')
   expect((await beside.find({ type: 'Box', key: 'l-seven_day' }))?.props.borderDimColor).toBe(false)
   await beside.unmount()
+})
+
+// ---------------------------------------------------------------- 0.9.0
+
+const WEEK = [{ kind: 'seven_day', percentUsed: 50, resetsAt: at(68 * HOUR) }]
+
+test('every language has every sentence, with the same places to fill in', () => {
+  const places = (text: string) => [...text.matchAll(/\{\w+\}/g)].map(x => x[0]).sort()
+
+  expect(Object.keys(LANGUAGES).length).toBe(24)
+
+  for (const [code, words] of Object.entries(LANGUAGES)) {
+    for (const [key, english] of Object.entries(LANGUAGES.en)) {
+      const text = words[key as keyof typeof words]
+
+      expect([code, key, typeof text === 'string' && text.trim() !== '']).toEqual([code, key, true])
+      expect([code, key, ...places(text)]).toEqual([code, key, ...places(english)])
+    }
+  }
+})
+
+test('a language is known by its code, its locale or its name', () => {
+  const said: Array<[unknown, string | undefined]> = [
+    ['it', 'it'], ['it_IT.UTF-8', 'it'], ['pt-BR', 'pt'], ['de_DE@euro', 'de'], ['Italian', 'it'], ['italiano', 'it'],
+    ['日本語', 'ja'], ['zh_CN.UTF-8', 'zh'], ['zh-Hant-HK', 'zh-tw'], ['zh-TW', 'zh-tw'], ['Traditional Chinese', 'zh-tw'],
+    ['C.UTF-8', undefined], ['POSIX', undefined], ['auto', undefined], ['', undefined], [undefined, undefined], ['tlh', undefined],
+    ['constructor', undefined],
+  ]
+
+  for (const [text, language] of said) expect([text, languageOf(text)]).toEqual([text, language])
+})
+
+test('the pills speak the language of the computer', async ($, on) => {
+  const h = harness(on, [], WEEK, { locale: 'it_IT.UTF-8' })
+
+  h.store.set('limits', 'on')
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  expect((await pictures(ui)).map(x => x.alt)).toEqual(['limite sett. · 50% · 2g 20h'])
+  expect(await ui.find({ type: 'Text', text: /^limite settimanale: usato 50% · si azzera tra 2g 20h/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the language Claude Code is set to comes before that of the computer', async ($, on) => {
+  const h = harness(on, [], WEEK, { locale: 'it_IT.UTF-8', settings: { language: 'French' } })
+
+  h.store.set('limits', 'on')
+  h.store.set('position', 'below')
+  await $.session.start(START)
+  await h.clock.advance(1000)
+  expect(h.last()).toBe('limite hebdo ▰▰▰▱▱▱ 50% 2j 20h')
+})
+
+test('/pills lang picks a language at once, and keeps it', async ($, on) => {
+  const h = harness(on, [], WEEK)
+
+  h.store.set('limits', 'on')
+  h.store.set('position', 'below')
+  await $.session.start(START)
+  await h.clock.advance(1000)
+  expect(h.last()).toBe('week limit ▰▰▰▱▱▱ 50% 2d 20h')
+
+  const told = await $.command.run({ command: 'pills', args: 'lang it', ...RUN })
+
+  expect(told.text).toBe('Ora le pillole parlano italiano. La scelta resta per le nuove sessioni.')
+  expect(h.store.get('language')).toBe('it')
+  await h.clock.advance(1000)
+  expect(h.last()).toBe('limite sett. ▰▰▰▱▱▱ 50% 2g 20h')
+
+  const no = await $.command.run({ command: 'pills', args: 'lang klingon', ...RUN })
+
+  expect(no.text).toContain('Questa lingua non c’è ancora. Ci sono: en, it, es')
+  expect(h.store.get('language')).toBe('it')
+
+  const auto = await $.command.run({ command: 'pills', args: 'lang auto', ...RUN })
+
+  expect(auto.text).toContain('The pills now speak English.')
+  expect(h.store.get('language')).toBe('auto')
 })
