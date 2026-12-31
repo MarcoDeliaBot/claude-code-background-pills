@@ -1,6 +1,6 @@
 {
   "name": "background-pills",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "One row of pills above the message box for background work: workflows, agents and background commands fill up with the percent and the time left",
   "types": "./types/index.d.ts",
   "author": {

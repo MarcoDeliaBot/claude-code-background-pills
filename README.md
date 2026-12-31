@@ -66,7 +66,7 @@ counted in a last `+N`; point at it for their names.
 - They need a Claude subscription: without one Claude Code has no limits to report, and no pill
   shows.
 
-## Above or below the message box
+## Above, below or to the right of the message box
 
 The pills sit **above** the message box by default. Type `/pills below` to move them to the line
 **under** the message box, and `/pills above` to bring them back. The choice is kept for new
@@ -74,6 +74,11 @@ sessions.
 
 In the desktop app, what a mod draws above the message box sits on a grey panel. The app draws that
 panel, and a mod cannot turn it off; under the message box there is none.
+
+`/pills right` puts them in the free space **to the right** of the message box, with no panel: small
+outlined pills, one on top of the other, three at most. They show no detail there. With a narrow
+window or a side panel open there may be no room: then they are written under the message box. It
+needs Claude Code 2.1.331 or later.
 
 Under the message box the pills are text with a small bar, in the app and in the terminal (a real
 screenshot of the Code tab):
