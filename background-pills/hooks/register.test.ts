@@ -60,7 +60,15 @@ function harness(
     return { value: (inside[e.path] ?? []) as never }
   })
   // A command Claude waits for ends when the test says so.
-  on('tool.run', { tool: ['Bash', 'PowerShell'] }, (_$, e) => new Promise(done => ends.set(String(e.tool_use_id), done as never)))
+  on('tool.run', { tool: ['Bash', 'PowerShell'] }, (_$, e) => {
+    if (e.run_in_background !== true) return new Promise(done => ends.set(String(e.tool_use_id), done as never))
+
+    n += 1
+
+    return {
+      result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${n}`, backgroundOutputPath: `/tmp/tasks/b${n}.output` } as never,
+    }
+  })
   on('fs.stat', (_$, e) => {
     if (e.path === '/tmp/claude/p/s1/tasks') return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } as never }
 
@@ -84,9 +92,6 @@ function harness(
 
     return { result: { message: 'stopped', task_id: String(e.task_id), task_type: 'local_bash' } as never }
   })
-  on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => ({
-    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${++n}`, backgroundOutputPath: `/tmp/tasks/b${n}.output` } as never,
-  }))
 
   const clk = mock.clock(on, { now: 1_000_000 })
 
