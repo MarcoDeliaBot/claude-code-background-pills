@@ -75,9 +75,8 @@ sessions.
 In the desktop app, what a mod draws above the message box sits on a grey panel. The app draws that
 panel, and a mod cannot turn it off; under the message box there is none.
 
-Under the message box the pills are drawn smaller where the app can draw pictures on that line.
-Where it cannot, and in the terminal, they are written as text with a small bar (a real screenshot
-of the Code tab):
+Under the message box the pills are text with a small bar, in the app and in the terminal (a real
+screenshot of the Code tab):
 
 ![Below the message box: Start-Sleep -Seconds 30… with a text bar, 49% and 2:33 left](docs/pills-below.png)
 
