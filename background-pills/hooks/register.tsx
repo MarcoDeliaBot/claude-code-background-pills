@@ -1003,7 +1003,7 @@ async function refresh($: Dollar): Promise<void> {
 
   const plan = await read($, limits)
   const shownLimits = limitPills(plan, await read($, limitsMode), isBusy, now)
-  const said = shownLimits.map(p => `${pillAlt(p)} ${p.tone ?? ''}`).join('|')
+  const said = shownLimits.map(p => `${pillAlt(p)} ${p.detail} ${p.tone ?? ''}`).join('|')
   const isShowing = isBusy || shownLimits.length > 0
 
   // The clock only runs while work does: an idle band is drawn again only when
