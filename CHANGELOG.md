@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- Commands Claude waits for have a pill too, once they last 4 seconds, with the real percent and
+  the time left like those in the background. So do the ones Code Mode's scripts run, where few
+  commands go to the background. `/pills commands off` keeps only those in the background.
+- A pill is named by what the command does: `cd "C:\work" && npm test` is `npm test`.
+
 ## 0.10.0
 
 - The real percent of a background command, read from what it prints: pytest, tqdm, Keras, cargo

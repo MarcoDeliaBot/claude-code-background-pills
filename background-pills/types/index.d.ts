@@ -43,6 +43,8 @@ export type TrackedShell = {
   size?: number
   grewAt?: number
   progress?: ShellProgress
+  /** Claude waits for its end: `id` is then the call's, and no task to stop. */
+  isWaited?: boolean
 }
 
 /** How far a command said it is, and from where its pace is counted. */
@@ -126,6 +128,8 @@ declare module 'claude-code' {
       place: Place
       limits: Limits
       limitsMode: LimitsMode
+      /** Whether the commands Claude waits for have a pill too. */
+      waited: boolean
       /** The pill whose Stop was pressed once, waiting for the second press. */
       asking: { key: string; at: number }
     }
