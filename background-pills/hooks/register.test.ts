@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
-import { clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { besideRows, clock, endedTasks, historyKey, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { cells, clip } from './text'
 
 type Reading = { kind: string; percentUsed: number; resetsAt?: string }
@@ -340,7 +340,7 @@ test('/pills below moves the row under the message box, /pills above brings it b
 
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
-  expect(told.text).toBe('Background pills show above the message box. Type /pills above or /pills below to move them, /pills limits on, off or auto for the plan limits.')
+  expect(told.text).toBe('Background pills show above the message box. Type /pills above, /pills below or /pills right to move them, /pills limits on, off or auto for the plan limits.')
   await h.clock.advance(1000)
   expect(h.last()).toBe(undefined)
   await band.unmount()
@@ -850,4 +850,71 @@ test('below, a limit shows as text with nothing running, and stays', async ($, o
   expect(h.last()).toBe(undefined)
   expect((await pictures(ui)).length).toBe(1)
   await ui.unmount()
+})
+
+// ---------------------------------------------------------------- 0.8.0
+
+const BESIDE = {
+  plugin: 'background-pills',
+  component: 'BesidePrompt',
+  requestId: 'background-pills',
+  props: { maxColumns: 40, floatRows: 10, floatColumns: 100, isWorking: false, view: {} },
+} as const
+
+const pill = (name: string, more: Record<string, unknown> = {}) =>
+  ({ key: name, kind: 'command', start: 0, name, time: '1:00', isCountdown: true, detail: '', fraction: 0.5, percent: '50%', ...more }) as never
+const quiet = (name: string) => pill(name, { kind: 'limit', tone: 'calm', time: '2d 20h' })
+
+test('/pills right draws the pills beside the message box, and nothing above or below', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'seven_day', percentUsed: 50, resetsAt: at(68 * HOUR) }])
+
+  h.store.set('limits', 'on')
+  await $.session.start(START)
+
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const beside = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+
+  await h.clock.advance(1000)
+  expect(await beside.find({ type: 'Text', text: 'week limit' })).toBeUndefined()
+
+  const told = await $.command.run({ command: 'pills', args: 'right', ...RUN })
+
+  expect(told.text).toBe('Background pills now show to the right of the message box. The choice is kept for new sessions.')
+  expect(h.store.get('position')).toBe('right')
+  await h.clock.advance(5000)
+  expect(await pictures(band)).toEqual([])
+  expect(await beside.find({ type: 'Text', text: 'week limit' })).toBeDefined()
+  expect(await beside.find({ type: 'Text', text: '▰▰▰▱▱▱' })).toBeDefined()
+  expect(await beside.find({ type: 'Text', text: '50%' })).toBeDefined()
+  expect(h.last()).toBe(undefined)
+  await band.unmount()
+  await beside.unmount()
+})
+
+test('with no room at the right, the status line says it', async ($, on) => {
+  const h = harness(on, [], [{ kind: 'seven_day', percentUsed: 50, resetsAt: at(68 * HOUR) }])
+
+  h.store.set('limits', 'on')
+  h.store.set('position', 'right')
+  await $.session.start(START)
+
+  const beside = await $.ui.mount({ ...BESIDE, surface: 'desktop', props: { ...BESIDE.props, maxColumns: 8 } })
+
+  await h.clock.advance(5000)
+  expect(await beside.find({ type: 'Text', text: 'week limit' })).toBeUndefined()
+  expect(h.last()).toBe('week limit ▰▰▰▱▱▱ 50% 2d 20h')
+  await beside.unmount()
+})
+
+test('beside the box: three rows at most, work first; bars go, then the end of names', () => {
+  expect(besideRows([], [quiet('week limit')], 40, '◐')?.rows.map(r => [r.mark, r.name])).toEqual([['▰▰▰▱▱▱', 'week limit']])
+  expect(besideRows([], [quiet('week limit')], 28, '◐')?.rows.map(r => [r.mark, r.name])).toEqual([['', 'week limit']])
+  expect(besideRows([pill('npm run build')], [], 20, '◐')?.rows.map(r => r.name)).toEqual(['npm ru…'])
+  expect(besideRows([pill('a')], [], 19, '◐')).toBe(undefined)
+  expect(besideRows([], [], 40, '◐')).toBe(undefined)
+
+  const many = besideRows([pill('a'), pill('b'), pill('c'), pill('d')], [quiet('week limit')], 40, '◐')
+
+  expect(many?.rows.map(r => r.name)).toEqual(['a', 'b'])
+  expect(many?.hidden).toBe(2)
 })

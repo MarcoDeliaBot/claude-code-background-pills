@@ -12,8 +12,9 @@
 // - pills that do not fit the row are counted in a last «+N».
 // The row sits above the message box (the band) or under it, as the person
 // picks with `/pills above` or `/pills below`; the pick is kept across
-// sessions. Under it, and while the band is collapsed, the status line writes
-// the pills as text with small bars. All of it goes when nothing runs.
+// sessions. `/pills right` draws small outlined pills in the free space beside
+// it. Under it, while the band is collapsed and where the right has no room, the
+// status line writes the pills as text with small bars. All of it goes when nothing runs.
 //
 // Sources, all of this session:
 // - Workflow tool calls (name and phases from the script's meta, run and task ids);
@@ -76,6 +77,7 @@ const NAME_MAX = 24
 
 const HISTORY_KEY = 'durations'
 const PLACE_KEY = 'position'
+const WHERE = { above: 'above', below: 'below', right: 'to the right of' } as const
 const LIMITS_KEY = 'limits'
 const READING_KEY = 'reading'
 /** The status line waits this long for the row before it speaks. */
@@ -539,6 +541,51 @@ export function fitRow(
   }
 }
 
+/** The most pills beside the message box: as tall as the box and its footer. */
+const BESIDE_ROWS = 3
+const BESIDE_MIN_COLUMNS = 20
+
+export type BesideRow = { key: string; mark: string; name: string; percent: string; time: string; pill: Pill }
+
+/**
+ * The pills for the space beside the message box, one a row, or undefined when
+ * there is no room. The bars go first when it is tight, then the end of names.
+ */
+export function besideRows(
+  pills: readonly Pill[],
+  limitsShown: readonly Pill[],
+  columns: number,
+  frame: string,
+): { rows: BesideRow[]; hidden: number } | undefined {
+  if (columns < BESIDE_MIN_COLUMNS || pills.length + limitsShown.length === 0) return undefined
+
+  const { shown, hidden } = fitRow(pills, limitsShown, BESIDE_ROWS, () => 1, 0, 1)
+  // An outline and its padding, both sides.
+  const room = columns - 4
+  const markOf = (p: Pill) =>
+    p.isDone === true ? '✓' : p.isFailed === true ? '✗' : p.fraction === undefined ? frame : textBar(p.fraction)
+  const width = (mark: string, p: Pill) =>
+    [mark, p.percent ?? '', p.time].filter(x => x !== '').reduce((sum, x) => sum + cells(x) + 1, 0)
+  const hasBars = shown.every(p => width(markOf(p), p) + cells(p.name) <= room)
+
+  return {
+    rows: shown.map(p => {
+      const isBar = p.fraction !== undefined && p.isDone !== true && p.isFailed !== true
+      const mark = isBar && !hasBars ? '' : markOf(p)
+
+      return {
+        key: p.key,
+        mark,
+        name: clip(p.name, Math.max(4, room - width(mark, p))),
+        percent: p.percent ?? '',
+        time: p.time,
+        pill: p,
+      }
+    }),
+    hidden: hidden.length,
+  }
+}
+
 /** Cells a pill takes on the terminal: its words, its bar or glyph, the gap. */
 export function cellWidth(p: Pill): number {
   const percent = p.percent === undefined ? 0 : p.percent.length + 1
@@ -899,6 +946,8 @@ let shownStatus: string | undefined
 let hasShownStatus = false
 /** When the band last drew pills on screen, and whether it is collapsed. */
 let bandDrawnAt = 0
+/** When the pills were last drawn beside the message box; 0 where they do not fit. */
+let besideDrawnAt = 0
 let isBandCollapsed = false
 /** Since when something has been running, 0 while nothing is. */
 let busySince = 0
@@ -1016,7 +1065,9 @@ async function refresh($: Dollar): Promise<void> {
   const isBandShown = !isBandCollapsed && before.now - bandDrawnAt < 3000
   // Under the message box it is always the status line: the desktop app takes a
   // picture for its hint line there, and shows nothing of it.
-  const isInText = where === 'below' || (!isBandShown && now - busySince >= STATUS_GRACE_MS)
+  const isBesideShown = before.now - besideDrawnAt < 3000
+  const isDrawn = where === 'right' ? isBesideShown : isBandShown
+  const isInText = where === 'below' || (!isDrawn && now - busySince >= STATUS_GRACE_MS)
   const text =
     isShowing && isInText
       ? statusText(buildPills(l, { now, agents }, now), now, shownLimits)
@@ -1181,10 +1232,10 @@ export const register: Register = on => {
 
       const kept = await $.store.get(PLACE_KEY)
 
-      await update($, place, () => (kept === 'below' ? 'below' : 'above'))
+      await update($, place, () => (kept === 'below' || kept === 'right' ? kept : 'above'))
       await $.command.register({
         name: 'pills',
-        description: 'Background pills: /pills above, /pills below, /pills limits on | off | auto',
+        description: 'Background pills: /pills above, below or right, /pills limits on | off | auto',
       })
     } catch {
       // The pills stay above; the command can be missing.
@@ -1286,18 +1337,64 @@ export const register: Register = on => {
     )
   })
 
-  // `/pills above`, `/pills below`: where the row sits; `/pills limits …`: when the
+  // The free space beside the message box: outlined pills, one a row, with no
+  // panel behind them. Boxes and text alone draw there, and nothing hovers.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if ((await read($, place)) !== 'right') return next(e)
+
+    const { now, pills, limitsShown } = await row($)
+    const frame = FRAMES[Math.floor(now / 1000) % 4] ?? '◐'
+    const fit = besideRows(pills, limitsShown, e.props.maxColumns, frame)
+
+    if (fit === undefined) {
+      // No room: the status line takes over at once.
+      if (besideDrawnAt !== 0) {
+        besideDrawnAt = 0
+        soon($)
+      }
+
+      return next(e)
+    }
+
+    besideDrawnAt = now
+
+    const { Box, Text } = $.ui.resolve(e)
+    // On the terminal an outline costs two rows, more than the prompt has.
+    const outline = e.surface === 'terminal' ? {} : { borderStyle: 'round', paddingX: 1 }
+
+    return (
+      <Box flexDirection="column" alignItems="flex-start">
+        {fit.rows.map(r => (
+          <Box
+            key={r.key}
+            flexDirection="row"
+            gap={1}
+            {...outline}
+            {...(e.surface === 'terminal' ? {} : { borderColor: termColor(r.pill) ?? 'subtle' })}
+          >
+            {r.mark === '' ? null : <Text color={termColor(r.pill)}>{r.mark}</Text>}
+            <Text bold>{r.name}</Text>
+            {r.percent === '' ? null : <Text>{r.percent}</Text>}
+            {r.time === '' ? null : <Text color={termColor(r.pill)}>{r.time}</Text>}
+          </Box>
+        ))}
+        {fit.hidden === 0 ? null : <Text dimColor>{`+${fit.hidden}`}</Text>}
+      </Box>
+    )
+  })
+
+  // `/pills above`, `below`, `right`: where the row sits; `/pills limits …`: when the
   // limits show. Both kept for later sessions.
   on('command.run', { command: 'pills' }, async ($, e) => {
     const word = e.args.trim().toLowerCase().replace(/\s+/g, ' ')
 
-    if (word === 'above' || word === 'below') {
+    if (word === 'above' || word === 'below' || word === 'right') {
       await update($, place, () => word)
       await $.store.set(PLACE_KEY, word).catch(() => undefined)
       soon($)
 
       return {
-        text: `Background pills now show ${word} the message box. The choice is kept for new sessions.`,
+        text: `Background pills now show ${WHERE[word]} the message box. The choice is kept for new sessions.`,
         isTextDisplayOnly: true,
       }
     }
@@ -1328,7 +1425,7 @@ export const register: Register = on => {
     const where = await read($, place)
 
     return {
-      text: `Background pills show ${where} the message box. Type /pills above or /pills below to move them, /pills limits on, off or auto for the plan limits.`,
+      text: `Background pills show ${WHERE[where]} the message box. Type /pills above, /pills below or /pills right to move them, /pills limits on, off or auto for the plan limits.`,
       isTextDisplayOnly: true,
     }
   })

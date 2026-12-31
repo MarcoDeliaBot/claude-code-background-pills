@@ -81,7 +81,7 @@ export type LiveAgent = {
 export type Live = { now: number; agents: LiveAgent[] }
 
 /** Where the row of pills sits: above the message box (the band) or under it (the hint line). */
-export type Place = 'above' | 'below'
+export type Place = 'above' | 'below' | 'right'
 
 /** One window of the plan's limits; `resetsAt` in ms since the epoch. */
 export type LimitWindow = { kind: 'five_hour' | 'seven_day'; percentUsed: number; resetsAt?: number }

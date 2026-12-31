@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- `/pills right` puts the pills in the free space to the right of the message box, with no grey
+  panel behind them. Where there is no room they are written under the message box. Needs Claude
+  Code 2.1.331 or later.
+
 ## 0.7.3
 
 - `/pills below` showed nothing in the desktop app: the pills were sent there as pictures, which

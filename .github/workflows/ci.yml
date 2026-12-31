@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The version the mod was built on, and the newest: the mods API still moves.
-        claude-code: ['2.1.330', 'latest']
+        # The first version with the space beside the prompt, and the newest: the mods API still moves.
+        claude-code: ['2.1.331', 'latest']
     env:
       DISABLE_AUTOUPDATER: 1
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
