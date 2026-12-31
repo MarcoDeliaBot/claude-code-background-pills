@@ -608,7 +608,6 @@ export type PillSize = { h: number; pad: number; font: number; base: number }
 
 /** The size the README pictures use. */
 export const BAND_SIZE: PillSize = { h: 26, pad: 11, font: 12.5, base: 17.5 }
-/** The size that fits the line under the message box. */
 export const PILL_HEIGHT = BAND_SIZE.h
 const PILL_GAP = 5
 
