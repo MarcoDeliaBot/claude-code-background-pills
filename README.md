@@ -61,6 +61,8 @@ counted in a last `+N`; point at it for their names.
 - When the row is full, work comes first: a limit under 80% gives up its place.
 - `/pills limits on` shows them always, `/pills limits off` never, `/pills limits auto` goes back
   to the start. The choice is kept for new sessions.
+- A new session has no figures of its own until Claude's first response: until then the pills
+  show those last read, with a `~` in front (`~49%`), and the detail says how long ago.
 - They need a Claude subscription: without one Claude Code has no limits to report, and no pill
   shows.
 
@@ -127,7 +129,8 @@ your credentials. To give repeated commands and workflows a countdown, it keeps 
 run times of at most 80 commands or workflows in its own store inside your Claude Code
 configuration folder. Each one is kept under a fingerprint (SHA-256), never its text, since a
 command can hold a password or a key. Versions up to 0.6.0 kept the text: 0.7.0 deletes those
-entries the first time it starts.
+entries the first time it starts. It also keeps
+the last limits it read: the percent, the reset time and when it read them.
 
 ## Develop
 

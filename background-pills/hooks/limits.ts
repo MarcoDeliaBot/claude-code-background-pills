@@ -66,6 +66,29 @@ function samplesOf(
   return [...kept.slice(-59), { at: now, used: w.percentUsed }]
 }
 
+/**
+ * The limits an earlier session left in the store, for a new one to show until
+ * its first response brings its own. Windows past their reset are left out, and
+ * so are those with no reset time: nothing says whether they still hold.
+ */
+export function rememberedLimits(kept: unknown, now: number): Limits | undefined {
+  if (typeof kept !== 'object' || kept === null) return undefined
+
+  const { at, windows } = kept as { at?: unknown; windows?: unknown }
+
+  if (typeof at !== 'number' || at > now || !Array.isArray(windows)) return undefined
+
+  const live = (windows as Array<Partial<LimitWindow> | null>).filter(
+    (w): w is LimitWindow =>
+      (w?.kind === 'five_hour' || w?.kind === 'seven_day') &&
+      typeof w.percentUsed === 'number' &&
+      typeof w.resetsAt === 'number' &&
+      w.resetsAt > now,
+  )
+
+  return live.length === 0 ? undefined : { windows: live, samples: [], readAt: at }
+}
+
 /** The windows still running: one past its reset waits for a fresh reading. */
 export function liveWindows(l: Limits, now: number): LimitWindow[] {
   return l.windows.filter(w => w.resetsAt === undefined || w.resetsAt > now)

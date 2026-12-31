@@ -35,7 +35,7 @@ import type { AgentInfo, EngineInterface, Register } from 'claude-code'
 export { sleepMs } from './wait'
 
 import { sha256 } from './hash'
-import { ALERT_AT, NO_LIMITS, WARN_AT, firstToRunOut, liveWindows, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
+import { ALERT_AT, NO_LIMITS, WARN_AT, firstToRunOut, liveWindows, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
 import { cells, characters, clip, isWide, printable } from './text'
 import { sleepMs } from './wait'
 import type {
@@ -78,6 +78,7 @@ const NAME_MAX = 24
 const HISTORY_KEY = 'durations'
 const PLACE_KEY = 'position'
 const LIMITS_KEY = 'limits'
+const READING_KEY = 'reading'
 /** The status line waits this long for the row before it speaks. */
 const STATUS_GRACE_MS = 2500
 const HISTORY_RUNS = 5
@@ -469,12 +470,14 @@ export function limitPills(l: Limits, mode: LimitsMode, isBusy: boolean, now: nu
     .filter(w => mode === 'on' || isBusy || w.percentUsed >= WARN_AT)
     .map(w => {
       const { short, long } = LIMIT_NAMES[w.kind]
-      const percent = `${Math.floor(w.percentUsed)}%`
+      // From an earlier session: a figure to be confirmed.
+      const percent = `${l.readAt === undefined ? '' : '~'}${Math.floor(w.percentUsed)}%`
       const left = w.resetsAt === undefined ? undefined : until(w.resetsAt - now)
       const out = w.kind === 'five_hour' ? runsOutAt(l, now) : weekRunsOutAt(l, now)
       const detail = [`${long}: ${percent} used`]
 
       if (left !== undefined) detail.push(`resets in ${left}`)
+      if (l.readAt !== undefined) detail.push(`last read ${until(now - l.readAt)} ago`)
       if (out !== undefined && w.percentUsed < 100) {
         detail.push(`at this pace it runs out in ~${until(out - now)} (estimate)`)
       }
@@ -1123,6 +1126,11 @@ async function readLimits($: Dollar, readings: Parameters<typeof takeLimits>[1])
   const now = await $.clock.now()
 
   await update($, limits, l => takeLimits(l, readings, now))
+
+  const { windows } = await read($, limits)
+
+  // Kept for the next session, which has no figures before its first response.
+  if (windows.length > 0) await $.store.set(READING_KEY, { at: now, windows }).catch(() => undefined)
 }
 
 /** What the row shows now: the work, and the limits. */
@@ -1156,7 +1164,14 @@ export const register: Register = on => {
     }
 
     try {
-      await readLimits($, (await $.session.usage()).rateLimits)
+      const { rateLimits } = await $.session.usage()
+
+      if (rateLimits.length > 0) await readLimits($, rateLimits)
+      else {
+        const kept = rememberedLimits(await $.store.get(READING_KEY), await $.clock.now())
+
+        if (kept !== undefined) await update($, limits, l => (l.windows.length === 0 ? kept : l))
+      }
     } catch {
       // No figures yet: session.measure brings them.
     }
