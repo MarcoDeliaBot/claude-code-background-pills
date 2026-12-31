@@ -181,12 +181,8 @@ test('a workflow pill: percent, estimated end, phase and agents in its detail', 
     },
   }))
   on('agent.spawn', (_$, e) => ({ model: 'm', agentId: e.description === 'uno' ? 'a1' : 'a2' }))
-  on('fs.read', (_$, e) => ({
-    value: JSON.stringify({
-      workflowPhase: e.path.endsWith('agent-a2.meta.json') ? 'Review' : 'Update',
-      description: 'x',
-    }),
-  }))
+  h.files.set('agent-a1.meta.json', JSON.stringify({ workflowPhase: 'Update', description: 'x' }))
+  h.files.set('agent-a2.meta.json', JSON.stringify({ workflowPhase: 'Review', description: 'x' }))
   on('turn.complete', () => ({ text: '' }))
   on('classic.Stop', () => ({}))
 
@@ -1148,8 +1144,10 @@ test('a command that prints its progress shows its own percent, and its pace', a
 
   h.files.set('b1.output', '[0/100] Building a.o\n')
   await h.clock.advance(1000)
-  h.files.set('b1.output', '[0/100] Building a.o\n[20/100] Building b.o\n')
+  h.files.set('b1.output', '[0/100] Building a.o\n[10/100] Building b.o\n')
   await h.clock.advance(10_000)
+  h.files.set('b1.output', '[0/100] Building a.o\n[10/100] Building b.o\n[20/100] Building c.o\n')
+  await h.clock.advance(1000)
 
   const [alt] = await alts()
 

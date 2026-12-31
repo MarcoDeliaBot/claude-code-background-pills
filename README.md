@@ -26,7 +26,7 @@ end shows a breathing dot and a passing light.
 | Background work | The pill shows |
 |---|---|
 | **Workflow** (the Workflow tool) | Fill and percent from the phases passed and the agents done in the current phase, plus an estimated time left |
-| **Background shell command** | An exact countdown when the command states its wait (`sleep 90`, `Start-Sleep -Seconds 90`, `timeout /t 90`); otherwise an estimate (`~`) from earlier runs of the same command; the first time, the time running |
+| **Background shell command** | The **real percent** when the program prints one; an exact countdown when the command states its wait (`sleep 90`, `Start-Sleep -Seconds 90`, `timeout /t 90`); otherwise an estimate (`~`) from earlier runs of the same command; the first time, the time running |
 | **Background agent** | A breathing dot and a passing light, and the time running |
 | **Plan limits** (5 hours, week) | How much is used, and the time to the reset |
 
@@ -45,6 +45,37 @@ agent is doing and its tokens, where a command's length comes from.
 
 Pills keep the order the work started in, so they never jump. Pills that do not fit the row are
 counted in a last `+N`; point at it for their names.
+
+## The real percent, read from the program
+
+When a background command prints how far it is, its pill shows that figure, not a guess. It reads
+the output of:
+
+| Kind | Programs |
+|---|---|
+| Tests | pytest (with `-v` and with workers too), cargo test, Playwright |
+| Builds | ninja, make with CMake, Bazel, Docker, webpack `--progress`, Next.js, Gradle, cargo with its bar |
+| Downloads and copies | curl, wget, yt-dlp, rclone, rsync, git `--progress`, 7-Zip |
+| Training and video | tqdm, Keras, ffmpeg |
+| Your scripts | a line such as `45%`, `Progress: 45%`, `Step 3/7`, `Processed 12 of 340`, or the terminal's own signal (`OSC 9;4`) |
+
+A figure such as `Coverage: 85%` is not taken for progress. When a command has several parts, the
+percent is that of the part running now.
+
+## When work stands still
+
+A pill turns amber with a `⚠` when a command that was counting prints nothing for two minutes, when
+one is well over its usual time and silent, or when an agent has no news for five. A server that is
+just quiet is left alone.
+
+## Stop it, and what it cost
+
+Point at a pill and press **Stop**, twice: the first press only asks. `/pills stop` lists what runs
+with its details, and `/pills stop 2` stops the second one, also where the pills have no button.
+
+An agent's detail says its model and its cost so far, a workflow's the cost of its agents, and
+`/pills` that of the session. They are Claude Code's own estimates at API prices: inside a
+subscription they are not a charge.
 
 ## Your plan limits, next to the work
 
@@ -132,6 +163,8 @@ The change applies to sessions started after it.
   phase. It never goes back, and it stops at 99% until the run ends.
 - **Workflow time left (`~`):** from earlier runs of the same workflow when there are any;
   otherwise from the pace so far, once 10% is done and 15 seconds have passed.
+- **Command percent:** the program's own, looked at once a second when its output has grown. The
+  time left is the one it prints, or comes from its pace after 5 seconds and 3%.
 - **Command countdown:** exact when the command only waits (`sleep 90 && echo done`); an estimate
   (`~`) from the same command's earlier runs when it does anything else (`sleep 5; npm test`).
 - **Limits:** the figures Claude Code itself reads from its last response. The pace is that of the
@@ -143,15 +176,16 @@ The change applies to sessions started after it.
 
 ## Privacy
 
-Background Pills only watches the work of your own session; it never changes what Claude does and
-sends nothing anywhere: the limits come from Claude Code, with no network call and no reading of
+Background Pills only watches the work of your own session. It stops a task when you press Stop, and
+never otherwise changes what Claude does. It sends nothing anywhere: the limits come from Claude Code, with no network call and no reading of
 your credentials. To give repeated commands and workflows a countdown, it keeps the last 5
 run times of at most 80 commands or workflows in its own store inside your Claude Code
 configuration folder. Each one is kept under a fingerprint (SHA-256), never its text, since a
 command can hold a password or a key. Versions up to 0.6.0 kept the text: 0.7.0 deletes those
 entries the first time it starts. It also keeps
 the last limits it read (the percent, the reset time and when it read them) and what you picked
-with `/pills`. To know your language it reads the `language` setting of Claude Code and the
+with `/pills`. To find a command's percent it reads the output file
+Claude Code writes for it, on your computer, and keeps none of its text. To know your language it reads the `language` setting of Claude Code and the
 variables `LC_ALL`, `LC_MESSAGES` and `LANG`, and nothing else of your settings.
 
 ## Develop
@@ -161,8 +195,8 @@ claude plugin validate background-pills
 claude plugin test background-pills
 ```
 
-The mod is [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx) and five
-small files beside it (text, waits, fingerprint, limits, languages), with their tests. What changed in each
+The mod is [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx) and six
+small files beside it (text, waits, fingerprint, limits, languages, progress), with their tests. What changed in each
 version is in the [changelog](CHANGELOG.md). The pictures in this README are drawn by the mod's own pill code; the
 message box around them is a mock-up.
 
