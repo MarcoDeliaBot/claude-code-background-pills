@@ -99,6 +99,15 @@ export type LiveAgent = {
   newsAt?: number
 }
 
+/** One item of the task list Claude, or an agent, keeps for itself. */
+export type PlanItem = { id: string; name: string; status: 'pending' | 'in_progress' | 'completed' }
+
+/** A task list as its tools last left it: `owner` is an agent's id, or empty for the main conversation. */
+export type Plan = { owner: string; startedAt: number; items: PlanItem[] }
+
+/** When a native notification comes: when work fails, also when long work ends well, never. */
+export type NotifyMode = 'on' | 'all' | 'off'
+
 /** What changes every second: the clock the pills draw by, and the running agents. */
 export type Live = { now: number; agents: LiveAgent[]; workflowUsd?: Record<string, number> }
 
@@ -130,6 +139,12 @@ declare module 'claude-code' {
       limitsMode: LimitsMode
       /** Whether the commands Claude waits for have a pill too. */
       waited: boolean
+      plans: Plan[]
+      /** Whether Claude is at work: its own task list shows only then. */
+      isTurn: boolean
+      /** How full the context window is, in percent. */
+      context: number
+      notifyMode: NotifyMode
       /** The pill whose Stop was pressed once, waiting for the second press. */
       asking: { key: string; at: number }
     }

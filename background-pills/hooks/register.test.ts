@@ -3,9 +3,9 @@ import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
-import { besideRows, clock, commandName, endedTasks, historyKey, matchOutputs, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { besideRows, buildPills, clock, commandName, planStep, takePlan, endedTasks, historyKey, matchOutputs, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { LANGUAGES, languageOf } from './lang'
-import { duration, readProgress } from './progress'
+import { duration, endOf, readProgress } from './progress'
 import { cells, clip } from './text'
 
 type Reading = { kind: string; percentUsed: number; resetsAt?: string }
@@ -23,6 +23,7 @@ function harness(
   /** What the commands printed, by the name of their file. */
   const files = new Map<string, string>()
   const stopped: string[] = []
+  const notes: string[] = []
   const ends = new Map<string, (answer: unknown) => void>()
   const fileName = (path: string) => path.replace(/^.*[\\/]/, '')
   let n = 0
@@ -47,6 +48,11 @@ function harness(
   on('env.get', (_$, e) => ({ value: e.name === 'LC_ALL' ? locale : undefined }))
   on('settings.read', () => ({ value: settings }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('ui.notify', (_$, e) => {
+    notes.push(e.text)
+
+    return { value: { isSent: true, channel: 'client' } as never }
+  })
   on('session.id', () => ({ value: 's1' }))
   // The commands' outputs are in /tmp/claude/p/s1/tasks.
   on('fs.list', (_$, e) => {
@@ -95,7 +101,7 @@ function harness(
 
   const clk = mock.clock(on, { now: 1_000_000 })
 
-  return { clock: clk, ends, files, last: () => lines[lines.length - 1], lines, stopped, store }
+  return { clock: clk, ends, files, last: () => lines[lines.length - 1], lines, notes, stopped, store }
 }
 
 /** What the desktop band drew: each picture's words and its SVG. */
@@ -394,7 +400,7 @@ test('/pills below moves the row under the message box, /pills above brings it b
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
   expect(told.text).toBe(
-    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nCommands Claude waits for: /pills commands on | off\nStop: /pills stop\nLanguage: /pills lang auto | it | es | fr | de | …',
+    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nCommands Claude waits for: /pills commands on | off\nNotifications: /pills notify on | all | off\nStop: /pills stop\nLanguage: /pills lang auto | it | es | fr | de | …',
   )
   await h.clock.advance(1000)
   expect(h.last()).toBe(undefined)
@@ -1412,4 +1418,166 @@ test('a command is named by what it does, not by where', () => {
   expect([
     commandName('cd "C:\\My work" && npm test'), commandName("cd '/w' ; npm test"), commandName('cd /w && cd x'), commandName('cd /w'), commandName('cdk deploy && x'),
   ]).toEqual(['npm test', 'npm test', 'cd x', 'cd /w', 'cdk deploy && x'])
+})
+
+// ---------------------------------------------------------------- 0.12.0
+
+test('a task list as its tools leave it', () => {
+  let all = takePlan([], '', 'TaskCreate', { subject: 'Read' }, { task: { id: '1' } }, 5)
+
+  expect(planStep(all[0])).toBe(undefined)
+  all = takePlan(all, '', 'TaskCreate', { subject: 'Write' }, { task: { id: '2' } }, 6)
+  all = takePlan(all, 'a1', 'TaskCreate', { subject: 'Look' }, { task: { id: '3' } }, 7)
+  all = takePlan(all, '', 'TaskUpdate', { taskId: '1', status: 'completed' }, {}, 8)
+  all = takePlan(all, '', 'TaskUpdate', { taskId: '2', status: 'in_progress' }, {}, 8)
+  expect(planStep(all.find(p => p.owner === ''))).toEqual({ fraction: 0.5, done: 1, total: 2, name: 'Write' })
+  expect(all.find(p => p.owner === 'a1')?.items.length).toBe(1)
+
+  // Once all is done, a new task starts another list.
+  all = takePlan(all, '', 'TaskUpdate', { taskId: '2', status: 'completed' }, {}, 9)
+  all = takePlan(all, '', 'TaskCreate', { subject: 'Next' }, { task: { id: '4' } }, 10)
+  expect(all.find(p => p.owner === '')?.items.map(x => x.name)).toEqual(['Next'])
+  all = takePlan(all, '', 'TaskUpdate', { taskId: '4', status: 'deleted' }, {}, 11)
+  expect(all.find(p => p.owner === '')).toBe(undefined)
+
+  const todo = takePlan([], '', 'TodoWrite', { todos: [{ content: 'A', status: 'completed' }, { content: 'B', status: 'pending' }, null, { content: 1 }] }, {}, 1)
+
+  expect(planStep(todo[0])).toEqual({ fraction: 0.5, done: 1, total: 2, name: 'B' })
+})
+
+test('Claude’s own list is a pill while it works', async ($, on) => {
+  const agent = {
+    id: 'a1', kind: 'local_agent', taskStatus: 'running', type: 'Explore', description: 'Code review', label: 'Code review',
+    startTime: 1_000_000, tokenCount: 1200, tokenSamples: [],
+  }
+  const agents: Array<typeof agent> = []
+  const h = harness(on, agents)
+
+  on('tool.call', { tool: 'TodoWrite' }, () => ({ result: { oldTodos: [], newTodos: [] } as never }))
+  on('classic.Stop', () => ({}))
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+  const todos = (done: number) => ['Read', 'Write the tests', 'Ship'].map((content, i) => ({
+    content, activeForm: content, status: i < done ? ('completed' as const) : i === done ? ('in_progress' as const) : ('pending' as const),
+  }))
+
+  await $.tool.call({ tool: 'TodoWrite', todos: todos(1) })
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['Write the tests · 33% · 1/3'])
+  expect(await ui.find({ type: 'Text', text: 'phase 2 of 3: Write the tests' })).toBeDefined()
+
+  // Claude stops with items open: the list waits with it.
+  await $.classic.Stop({ stop_hook_active: false } as never)
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+
+  agents.push(agent)
+  await h.clock.advance(1000)
+  expect((await alts())[0]).toMatch(/^Code review · 0:/)
+  await ui.unmount()
+})
+
+test('an agent that keeps a list has its share and its step', () => {
+  const agent = { id: 'a1', description: 'Code review', label: 'Code review', startTime: 0, tokenCount: 1200, tokenSamples: [] }
+  const plan = { owner: 'a1', startedAt: 0, items: [{ id: '1', name: 'Read', status: 'completed' as const }, { id: '2', name: 'Judge', status: 'in_progress' as const }] }
+  const work = { workflows: [], shells: [], others: [], finished: [] }
+  const [pill] = buildPills(work, { now: 5000, agents: [agent] }, 5000, [plan], false)
+
+  expect([pill?.percent, pill?.detail]).toEqual(['50%', 'phase 2 of 2: Judge · 1.2k tokens'])
+  // Another's list says nothing of this one.
+  expect(buildPills(work, { now: 5000, agents: [agent] }, 5000, [{ ...plan, owner: 'a2' }], false)[0]?.percent).toBe(undefined)
+})
+
+test('a notification comes for work that fails; for long work that ends well, when asked', async ($, on) => {
+  const h = harness(on)
+  const run = async (id: string, ms: number, status: string, summary = '') => {
+    await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+    await h.clock.advance(ms)
+    await $.prompt.submit(ended(id, status, summary))
+    await h.clock.advance(1000)
+  }
+
+  await $.session.start(START)
+  await run('b1', 5000, 'failed', 'failed with exit code 2')
+  expect(h.notes).toEqual(['✗ npm test · failed · exit code 2 · 0:05'])
+  await run('b2', 90_000, 'completed')
+  expect(h.notes.length).toBe(1)
+
+  const told = await $.command.run({ command: 'pills', args: 'notify all', ...RUN })
+
+  expect(told.text).toContain('and when it ends well after a minute or more.\n/pills notify on | all | off')
+  await run('b3', 90_000, 'completed')
+  await run('b4', 5000, 'completed')
+  expect(h.notes.slice(1)).toEqual(['✓ npm test · done · 1:30'])
+
+  await $.command.run({ command: 'pills', args: 'notify off', ...RUN })
+  await run('b5', 5000, 'failed')
+  expect(h.notes.length).toBe(2)
+  expect(h.store.get('notify')).toBe('off')
+})
+
+test('the context window has a pill once it is 80% full', async ($, on) => {
+  const h = harness(on)
+  const measure = (percent: number) =>
+    $.session.measure({ context: { window: 200_000, tokens: percent * 2000, percent }, rateLimits: [], changed: ['context'] } as never)
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await measure(79)
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+  await measure(84)
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['context · 84%'])
+  // Summed up: there is room again.
+  await measure(12)
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+  await ui.unmount()
+})
+
+test('a background command is over as soon as its output says so, once', async ($, on) => {
+  expect([endOf('x\n\n[exited with code 3]\n'), endOf('[exited with code 0]'), endOf('a\n\n[killed]\n'), endOf('[exited with code 3]\nmore'), endOf('it [killed]')]).toEqual([
+    3, 0, 'killed', undefined, undefined,
+  ])
+
+  const h = harness(on)
+
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+
+  await h.clock.advance(5000)
+  h.files.set('b1.output', 'boom\n\n[exited with code 3]\n')
+  await h.clock.advance(2000)
+  expect(await alts()).toEqual(['npm test · failed'])
+  expect(h.notes.length).toBe(1)
+  expect(h.notes[0]).toContain('✗ npm test · failed · exit code 3 · 0:0')
+
+  // Claude Code's word of it comes later: not a second mark, nor a second notification.
+  await h.clock.advance(35_000)
+  await $.prompt.submit(ended('b1', 'failed', 'failed with exit code 3'))
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+  expect(h.notes.length).toBe(1)
+
+  // Stopped: it just goes. Ended well: its time is kept.
+  await $.tool.call({ tool: 'Bash', command: 'npm run a', run_in_background: true })
+  h.files.set('b2.output', '\n[killed]\n')
+  await h.clock.advance(2000)
+  expect(await alts()).toEqual([])
+  await $.tool.call({ tool: 'Bash', command: 'npm run b', run_in_background: true })
+  await h.clock.advance(9000)
+  h.files.set('b3.output', 'ok\n\n[exited with code 0]\n')
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['npm run b · done'])
+  expect(Object.keys(h.store.get('durations') as object)).toEqual([historyKey('cmd', 'npm run b')])
+  await ui.unmount()
 })

@@ -130,6 +130,16 @@ const READERS: readonly Reader[] = [
   ],
 ]
 
+/**
+ * How a background command ended, from the line Claude Code writes under its
+ * output: its exit code, `killed`, or undefined while it runs.
+ */
+export function endOf(text: string): number | 'killed' | undefined {
+  const m = /(?:^|\n)\[(?:exited with code (-?\d+)|(killed))\]\s*$/.exec(text)
+
+  return m === null ? undefined : m[2] === undefined ? Number(m[1]) : 'killed'
+}
+
 /** Runners that say how many tests there are first, then one line for each. */
 function countedTests(lines: readonly string[]): Reading | undefined {
   const at = lines.findLastIndex(x => /^running \d+ tests?$/i.test(x.trim()) || /^Running \d+ tests? using \d+ worker/.test(x))

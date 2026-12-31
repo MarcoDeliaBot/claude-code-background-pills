@@ -29,6 +29,10 @@ const en = {
   stopped: '{name}: stopped.', notStopped: '{name}: it could not be stopped.', idle: 'Nothing is running in the background.',
   waitedOn: 'Commands that Claude waits for show too, after 4 seconds.',
   waitedOff: 'Only commands in the background show.', waited: 'Commands Claude waits for',
+  context: 'context', notify: 'Notifications',
+  notifyOn: 'A notification comes when work in the background fails.',
+  notifyAll: 'A notification comes when work in the background fails, and when it ends well after a minute or more.',
+  notifyOff: 'No notifications.',
 }
 
 export type Words = typeof en
@@ -60,6 +64,10 @@ const it: Words = {
   stopped: '{name}: fermato.', notStopped: '{name}: non è stato possibile fermarlo.', idle: 'Non c’è nessun lavoro in background.',
   waitedOn: 'Si vedono anche i comandi che Claude aspetta, dopo 4 secondi.',
   waitedOff: 'Si vedono solo i comandi in background.', waited: 'Comandi che Claude aspetta',
+  context: 'contesto', notify: 'Notifiche',
+  notifyOn: 'Arriva una notifica quando un lavoro in background non riesce.',
+  notifyAll: 'Arriva una notifica quando un lavoro in background non riesce, e quando finisce bene dopo almeno un minuto.',
+  notifyOff: 'Nessuna notifica.',
 }
 
 const es: Words = {
@@ -89,6 +97,10 @@ const es: Words = {
   stopped: '{name}: detenido.', notStopped: '{name}: no se pudo detener.', idle: 'No hay nada en segundo plano.',
   waitedOn: 'También se ven los comandos que Claude espera, tras 4 segundos.',
   waitedOff: 'Solo se ven los comandos en segundo plano.', waited: 'Comandos que Claude espera',
+  context: 'contexto', notify: 'Notificaciones',
+  notifyOn: 'Llega una notificación cuando falla un trabajo en segundo plano.',
+  notifyAll: 'Llega una notificación cuando falla un trabajo en segundo plano, y cuando termina bien tras un minuto o más.',
+  notifyOff: 'Sin notificaciones.',
 }
 
 const pt: Words = {
@@ -118,6 +130,10 @@ const pt: Words = {
   stopped: '{name}: parado.', notStopped: '{name}: não foi possível parar.', idle: 'Não há nada em segundo plano.',
   waitedOn: 'Também aparecem os comandos que o Claude espera, após 4 segundos.',
   waitedOff: 'Só aparecem os comandos em segundo plano.', waited: 'Comandos que o Claude espera',
+  context: 'contexto', notify: 'Notificações',
+  notifyOn: 'Chega uma notificação quando um trabalho em segundo plano falha.',
+  notifyAll: 'Chega uma notificação quando um trabalho em segundo plano falha, e quando termina bem após um minuto ou mais.',
+  notifyOff: 'Sem notificações.',
 }
 
 const fr: Words = {
@@ -147,6 +163,10 @@ const fr: Words = {
   stopped: '{name} : arrêté.', notStopped: '{name} : arrêt impossible.', idle: 'Rien ne tourne en arrière-plan.',
   waitedOn: 'Les commandes que Claude attend s’affichent aussi, après 4 secondes.',
   waitedOff: 'Seules les commandes en arrière-plan s’affichent.', waited: 'Commandes que Claude attend',
+  context: 'contexte', notify: 'Notifications',
+  notifyOn: 'Une notification arrive quand un travail en arrière-plan échoue.',
+  notifyAll: 'Une notification arrive quand un travail en arrière-plan échoue, et quand il se termine bien après une minute ou plus.',
+  notifyOff: 'Aucune notification.',
 }
 
 const de: Words = {
@@ -176,6 +196,10 @@ const de: Words = {
   stopped: '{name}: gestoppt.', notStopped: '{name}: ließ sich nicht stoppen.', idle: 'Im Hintergrund läuft nichts.',
   waitedOn: 'Auch Befehle, auf die Claude wartet, sind nach 4 Sekunden zu sehen.',
   waitedOff: 'Nur Befehle im Hintergrund sind zu sehen.', waited: 'Befehle, auf die Claude wartet',
+  context: 'Kontext', notify: 'Mitteilungen',
+  notifyOn: 'Eine Mitteilung kommt, wenn Hintergrundarbeit fehlschlägt.',
+  notifyAll: 'Eine Mitteilung kommt, wenn Hintergrundarbeit fehlschlägt oder nach mindestens einer Minute gut endet.',
+  notifyOff: 'Keine Mitteilungen.',
 }
 
 const nl: Words = {
@@ -205,6 +229,10 @@ const nl: Words = {
   stopped: '{name}: gestopt.', notStopped: '{name}: kon niet worden gestopt.', idle: 'Er loopt niets op de achtergrond.',
   waitedOn: 'Ook opdrachten waarop Claude wacht zijn te zien, na 4 seconden.',
   waitedOff: 'Alleen opdrachten op de achtergrond zijn te zien.', waited: 'Opdrachten waarop Claude wacht',
+  context: 'context', notify: 'Meldingen',
+  notifyOn: 'Er komt een melding als werk op de achtergrond mislukt.',
+  notifyAll: 'Er komt een melding als werk op de achtergrond mislukt, en als het na een minuut of langer goed eindigt.',
+  notifyOff: 'Geen meldingen.',
 }
 
 const pl: Words = {
@@ -234,6 +262,10 @@ const pl: Words = {
   stopped: '{name}: zatrzymano.', notStopped: '{name}: nie udało się zatrzymać.', idle: 'W tle nic nie działa.',
   waitedOn: 'Widać też polecenia, na które czeka Claude, po 4 sekundach.',
   waitedOff: 'Widać tylko polecenia w tle.', waited: 'Polecenia, na które czeka Claude',
+  context: 'kontekst', notify: 'Powiadomienia',
+  notifyOn: 'Powiadomienie przychodzi, gdy praca w tle się nie uda.',
+  notifyAll: 'Powiadomienie przychodzi, gdy praca w tle się nie uda albo skończy się dobrze po co najmniej minucie.',
+  notifyOff: 'Bez powiadomień.',
 }
 
 const ru: Words = {
@@ -263,6 +295,10 @@ const ru: Words = {
   stopped: '{name}: остановлено.', notStopped: '{name}: не удалось остановить.', idle: 'В фоне ничего не работает.',
   waitedOn: 'Команды, которых ждёт Claude, тоже видны — через 4 секунды.',
   waitedOff: 'Видны только фоновые команды.', waited: 'Команды, которых ждёт Claude',
+  context: 'контекст', notify: 'Уведомления',
+  notifyOn: 'Уведомление приходит, когда фоновая работа завершается с ошибкой.',
+  notifyAll: 'Уведомление приходит, когда фоновая работа завершается с ошибкой или успешно длилась минуту и дольше.',
+  notifyOff: 'Без уведомлений.',
 }
 
 const uk: Words = {
@@ -292,6 +328,10 @@ const uk: Words = {
   stopped: '{name}: зупинено.', notStopped: '{name}: не вдалося зупинити.', idle: 'У фоні нічого не працює.',
   waitedOn: 'Команди, на які чекає Claude, теж видно — через 4 секунди.',
   waitedOff: 'Видно лише фонові команди.', waited: 'Команди, на які чекає Claude',
+  context: 'контекст', notify: 'Сповіщення',
+  notifyOn: 'Сповіщення надходить, коли фонова робота завершується помилкою.',
+  notifyAll: 'Сповіщення надходить, коли фонова робота завершується помилкою або успішно тривала хвилину й довше.',
+  notifyOff: 'Без сповіщень.',
 }
 
 const tr: Words = {
@@ -321,6 +361,10 @@ const tr: Words = {
   stopped: '{name}: durduruldu.', notStopped: '{name}: durdurulamadı.', idle: 'Arka planda çalışan bir şey yok.',
   waitedOn: 'Claude’un beklediği komutlar da 4 saniye sonra gösterilir.',
   waitedOff: 'Yalnızca arka plandaki komutlar gösterilir.', waited: 'Claude’un beklediği komutlar',
+  context: 'bağlam', notify: 'Bildirimler',
+  notifyOn: 'Arka plandaki bir iş başarısız olunca bildirim gelir.',
+  notifyAll: 'Arka plandaki bir iş başarısız olunca ya da en az bir dakika sürüp iyi bitince bildirim gelir.',
+  notifyOff: 'Bildirim yok.',
 }
 
 const ar: Words = {
@@ -351,6 +395,10 @@ const ar: Words = {
   stopped: '{name}: تم الإيقاف.', notStopped: '{name}: تعذر الإيقاف.', idle: 'لا شيء يعمل في الخلفية.',
   waitedOn: 'تظهر أيضًا الأوامر التي ينتظرها Claude بعد 4 ثوانٍ.',
   waitedOff: 'تظهر أوامر الخلفية فقط.', waited: 'الأوامر التي ينتظرها Claude',
+  context: 'السياق', notify: 'الإشعارات',
+  notifyOn: 'يصل إشعار عندما يفشل عمل في الخلفية.',
+  notifyAll: 'يصل إشعار عندما يفشل عمل في الخلفية، وعندما ينتهي بنجاح بعد دقيقة أو أكثر.',
+  notifyOff: 'بلا إشعارات.',
 }
 
 const hi: Words = {
@@ -380,6 +428,10 @@ const hi: Words = {
   stopped: '{name}: रोक दिया गया।', notStopped: '{name}: रोका नहीं जा सका।', idle: 'बैकग्राउंड में कुछ नहीं चल रहा।',
   waitedOn: 'जिन कमांड का Claude इंतज़ार करता है, वे भी 4 सेकंड बाद दिखती हैं।',
   waitedOff: 'सिर्फ़ बैकग्राउंड की कमांड दिखती हैं।', waited: 'Claude जिन कमांड का इंतज़ार करता है',
+  context: 'संदर्भ', notify: 'सूचनाएँ',
+  notifyOn: 'बैकग्राउंड का काम विफल होने पर सूचना आती है।',
+  notifyAll: 'बैकग्राउंड का काम विफल होने पर, और एक मिनट या ज़्यादा चलकर ठीक से पूरा होने पर सूचना आती है।',
+  notifyOff: 'कोई सूचना नहीं।',
 }
 
 const id: Words = {
@@ -409,6 +461,10 @@ const id: Words = {
   stopped: '{name}: dihentikan.', notStopped: '{name}: tidak bisa dihentikan.', idle: 'Tidak ada yang berjalan di latar belakang.',
   waitedOn: 'Perintah yang ditunggu Claude juga ditampilkan, setelah 4 detik.',
   waitedOff: 'Hanya perintah latar belakang yang ditampilkan.', waited: 'Perintah yang ditunggu Claude',
+  context: 'konteks', notify: 'Notifikasi',
+  notifyOn: 'Notifikasi muncul saat pekerjaan latar belakang gagal.',
+  notifyAll: 'Notifikasi muncul saat pekerjaan latar belakang gagal, dan saat selesai dengan baik setelah satu menit atau lebih.',
+  notifyOff: 'Tanpa notifikasi.',
 }
 
 const vi: Words = {
@@ -438,6 +494,10 @@ const vi: Words = {
   stopped: '{name}: đã dừng.', notStopped: '{name}: không dừng được.', idle: 'Không có gì chạy nền.',
   waitedOn: 'Các lệnh mà Claude đang chờ cũng hiển thị, sau 4 giây.',
   waitedOff: 'Chỉ hiển thị các lệnh chạy nền.', waited: 'Lệnh mà Claude đang chờ',
+  context: 'ngữ cảnh', notify: 'Thông báo',
+  notifyOn: 'Có thông báo khi việc chạy nền thất bại.',
+  notifyAll: 'Có thông báo khi việc chạy nền thất bại, và khi việc kéo dài từ một phút kết thúc tốt.',
+  notifyOff: 'Không thông báo.',
 }
 
 const th: Words = {
@@ -467,6 +527,10 @@ const th: Words = {
   stopped: '{name}: หยุดแล้ว', notStopped: '{name}: หยุดไม่ได้', idle: 'ไม่มีงานเบื้องหลัง',
   waitedOn: 'แสดงคำสั่งที่ Claude รออยู่ด้วย หลังผ่านไป 4 วินาที',
   waitedOff: 'แสดงเฉพาะคำสั่งเบื้องหลัง', waited: 'คำสั่งที่ Claude รออยู่',
+  context: 'บริบท', notify: 'การแจ้งเตือน',
+  notifyOn: 'มีการแจ้งเตือนเมื่องานเบื้องหลังล้มเหลว',
+  notifyAll: 'มีการแจ้งเตือนเมื่องานเบื้องหลังล้มเหลว และเมื่องานที่ใช้เวลาตั้งแต่หนึ่งนาทีเสร็จด้วยดี',
+  notifyOff: 'ไม่มีการแจ้งเตือน',
 }
 
 const zh: Words = {
@@ -496,6 +560,10 @@ const zh: Words = {
   stopped: '{name}：已停止。', notStopped: '{name}：无法停止。', idle: '后台没有任务在运行。',
   waitedOn: 'Claude 正在等待的命令也会在 4 秒后显示。',
   waitedOff: '只显示后台命令。', waited: 'Claude 等待的命令',
+  context: '上下文', notify: '通知',
+  notifyOn: '后台任务失败时会发送通知。',
+  notifyAll: '后台任务失败时，以及运行一分钟以上并顺利完成时，会发送通知。',
+  notifyOff: '不发送通知。',
 }
 
 const zhTW: Words = {
@@ -525,6 +593,10 @@ const zhTW: Words = {
   stopped: '{name}：已停止。', notStopped: '{name}：無法停止。', idle: '背景沒有工作在執行。',
   waitedOn: 'Claude 正在等待的指令也會在 4 秒後顯示。',
   waitedOff: '只顯示背景指令。', waited: 'Claude 等待的指令',
+  context: '上下文', notify: '通知',
+  notifyOn: '背景工作失敗時會傳送通知。',
+  notifyAll: '背景工作失敗時，以及執行一分鐘以上並順利完成時，會傳送通知。',
+  notifyOff: '不傳送通知。',
 }
 
 const ja: Words = {
@@ -554,6 +626,10 @@ const ja: Words = {
   stopped: '{name}：停止しました。', notStopped: '{name}：停止できませんでした。', idle: 'バックグラウンドで実行中のものはありません。',
   waitedOn: 'Claude が待っているコマンドも4秒後に表示します。',
   waitedOff: 'バックグラウンドのコマンドだけを表示します。', waited: 'Claude が待つコマンド',
+  context: 'コンテキスト', notify: '通知',
+  notifyOn: 'バックグラウンドの作業が失敗すると通知します。',
+  notifyAll: 'バックグラウンドの作業が失敗したとき、または1分以上かかって正常に終わったときに通知します。',
+  notifyOff: '通知しません。',
 }
 
 const ko: Words = {
@@ -583,6 +659,10 @@ const ko: Words = {
   stopped: '{name}: 중지했습니다.', notStopped: '{name}: 중지하지 못했습니다.', idle: '백그라운드에서 실행 중인 작업이 없습니다.',
   waitedOn: 'Claude가 기다리는 명령도 4초 뒤에 표시합니다.',
   waitedOff: '백그라운드 명령만 표시합니다.', waited: 'Claude가 기다리는 명령',
+  context: '컨텍스트', notify: '알림',
+  notifyOn: '백그라운드 작업이 실패하면 알립니다.',
+  notifyAll: '백그라운드 작업이 실패하거나, 1분 이상 걸려 잘 끝나면 알립니다.',
+  notifyOff: '알리지 않습니다.',
 }
 
 const sv: Words = {
@@ -612,6 +692,10 @@ const sv: Words = {
   stopped: '{name}: stoppad.', notStopped: '{name}: gick inte att stoppa.', idle: 'Inget körs i bakgrunden.',
   waitedOn: 'Även kommandon som Claude väntar på visas, efter 4 sekunder.',
   waitedOff: 'Bara kommandon i bakgrunden visas.', waited: 'Kommandon som Claude väntar på',
+  context: 'kontext', notify: 'Aviseringar',
+  notifyOn: 'En avisering kommer när bakgrundsarbete misslyckas.',
+  notifyAll: 'En avisering kommer när bakgrundsarbete misslyckas, och när det slutar bra efter minst en minut.',
+  notifyOff: 'Inga aviseringar.',
 }
 
 const cs: Words = {
@@ -641,6 +725,10 @@ const cs: Words = {
   stopped: '{name}: zastaveno.', notStopped: '{name}: nepodařilo se zastavit.', idle: 'Na pozadí nic neběží.',
   waitedOn: 'Po 4 sekundách jsou vidět i příkazy, na které Claude čeká.',
   waitedOff: 'Vidět jsou jen příkazy na pozadí.', waited: 'Příkazy, na které Claude čeká',
+  context: 'kontext', notify: 'Oznámení',
+  notifyOn: 'Oznámení přijde, když práce na pozadí selže.',
+  notifyAll: 'Oznámení přijde, když práce na pozadí selže nebo po minutě a déle skončí dobře.',
+  notifyOff: 'Žádná oznámení.',
 }
 
 const ro: Words = {
@@ -670,6 +758,10 @@ const ro: Words = {
   stopped: '{name}: oprit.', notStopped: '{name}: nu a putut fi oprit.', idle: 'Nu rulează nimic în fundal.',
   waitedOn: 'Se văd și comenzile pe care Claude le așteaptă, după 4 secunde.',
   waitedOff: 'Se văd doar comenzile din fundal.', waited: 'Comenzi pe care Claude le așteaptă',
+  context: 'context', notify: 'Notificări',
+  notifyOn: 'Vine o notificare când o lucrare din fundal eșuează.',
+  notifyAll: 'Vine o notificare când o lucrare din fundal eșuează și când se termină bine după cel puțin un minut.',
+  notifyOff: 'Fără notificări.',
 }
 
 const el: Words = {
@@ -699,6 +791,10 @@ const el: Words = {
   stopped: '{name}: σταμάτησε.', notStopped: '{name}: δεν ήταν δυνατή η διακοπή.', idle: 'Δεν τρέχει τίποτα στο παρασκήνιο.',
   waitedOn: 'Εμφανίζονται και οι εντολές που περιμένει το Claude, μετά από 4 δευτερόλεπτα.',
   waitedOff: 'Εμφανίζονται μόνο οι εντολές στο παρασκήνιο.', waited: 'Εντολές που περιμένει το Claude',
+  context: 'πλαίσιο', notify: 'Ειδοποιήσεις',
+  notifyOn: 'Έρχεται ειδοποίηση όταν μια εργασία στο παρασκήνιο αποτυγχάνει.',
+  notifyAll: 'Έρχεται ειδοποίηση όταν μια εργασία στο παρασκήνιο αποτυγχάνει, και όταν τελειώνει καλά μετά από ένα λεπτό ή περισσότερο.',
+  notifyOff: 'Καμία ειδοποίηση.',
 }
 
 export const LANGUAGES = {
