@@ -38,6 +38,21 @@ export type TrackedShell = {
   /** How long it should take: from the command itself (a sleep) or from its earlier runs. */
   expectedMs?: number
   expectedFrom?: 'command' | 'history'
+  /** The file Claude Code writes its output to, its size as last seen and since when it has not grown. */
+  outputFile?: string
+  size?: number
+  grewAt?: number
+  progress?: ShellProgress
+}
+
+/** How far a command said it is, and from where its pace is counted. */
+export type ShellProgress = {
+  fraction: number
+  count?: string
+  at: number
+  /** The end the program itself foresees. */
+  endsAt?: number
+  first: { at: number; fraction: number }
 }
 
 /** Any other background task the session lists (a monitor, a remote agent). */
@@ -75,10 +90,15 @@ export type LiveAgent = {
   isExactStart?: boolean
   tokenCount: number
   tokenSamples: number[]
+  model?: string
+  /** What Claude Code counts for its requests, in dollars at API prices. */
+  usd?: number
+  /** Since when its words and tokens have been the same. */
+  newsAt?: number
 }
 
 /** What changes every second: the clock the pills draw by, and the running agents. */
-export type Live = { now: number; agents: LiveAgent[] }
+export type Live = { now: number; agents: LiveAgent[]; workflowUsd?: Record<string, number> }
 
 /** Where the row of pills sits: above the message box (the band) or under it (the hint line). */
 export type Place = 'above' | 'below' | 'right'
@@ -106,6 +126,8 @@ declare module 'claude-code' {
       place: Place
       limits: Limits
       limitsMode: LimitsMode
+      /** The pill whose Stop was pressed once, waiting for the second press. */
+      asking: { key: string; at: number }
     }
   }
 }
