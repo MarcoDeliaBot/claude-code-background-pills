@@ -88,6 +88,18 @@ screenshot of the Code tab):
 
 The same text line also appears when you collapse the band above the message box.
 
+## In your language
+
+The pills speak **24 languages**: Arabic, Chinese (simplified and traditional), Czech, Dutch,
+English, French, German, Greek, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese,
+Romanian, Russian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese.
+
+They follow the `language` Claude Code is set to, then the language of your computer, and fall back
+to English. `/pills lang it` picks one yourself, `/pills lang auto` goes back. The choice is kept
+for new sessions. The sentences are machine translations: if one sounds wrong in your language,
+[tell us](https://github.com/MarcoDeliaBot/claude-code-background-pills/issues) or fix it in
+[`lang.ts`](background-pills/hooks/lang.ts).
+
 ## Install
 
 > **Background Pills is a Claude Code mod. It works only in Claude Code: in the Code tab of the
@@ -138,7 +150,9 @@ run times of at most 80 commands or workflows in its own store inside your Claud
 configuration folder. Each one is kept under a fingerprint (SHA-256), never its text, since a
 command can hold a password or a key. Versions up to 0.6.0 kept the text: 0.7.0 deletes those
 entries the first time it starts. It also keeps
-the last limits it read: the percent, the reset time and when it read them.
+the last limits it read (the percent, the reset time and when it read them) and what you picked
+with `/pills`. To know your language it reads the `language` setting of Claude Code and the
+variables `LC_ALL`, `LC_MESSAGES` and `LANG`, and nothing else of your settings.
 
 ## Develop
 
@@ -147,8 +161,8 @@ claude plugin validate background-pills
 claude plugin test background-pills
 ```
 
-The mod is [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx) and four
-small files beside it (text, waits, fingerprint, limits), with their tests. What changed in each
+The mod is [`background-pills/hooks/register.tsx`](background-pills/hooks/register.tsx) and five
+small files beside it (text, waits, fingerprint, limits, languages), with their tests. What changed in each
 version is in the [changelog](CHANGELOG.md). The pictures in this README are drawn by the mod's own pill code; the
 message box around them is a mock-up.
 

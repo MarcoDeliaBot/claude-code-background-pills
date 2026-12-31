@@ -2,6 +2,7 @@
 // the 5-hour and the weekly window is used, when each starts over, and whether
 // one of them, at the pace so far, ends before the work that is running.
 
+import { say } from './lang'
 import type { Limits, LimitWindow } from '../types'
 
 export const NO_LIMITS: Limits = { windows: [], samples: [] }
@@ -158,18 +159,20 @@ export function firstToRunOut(l: Limits, now: number): { name: string; at: numbe
   const five = runsOutAt(l, now)
   const week = weekRunsOutAt(l, now, true)
 
-  if (week !== undefined && (five === undefined || week < five)) return { name: 'week limit', at: week }
+  if (week !== undefined && (five === undefined || week < five)) return { name: say('weekLong'), at: week }
 
-  return five === undefined ? undefined : { name: '5h limit', at: five }
+  return five === undefined ? undefined : { name: say('fiveLong'), at: five }
 }
 
 /** `12m`, `2h 10m`, `3d 4h`: time to a reset, rounded up to the minute. */
 export function until(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / MINUTE))
 
-  if (minutes < 60) return `${minutes}m`
+  const [d, h, m] = [say('d'), say('h'), say('m')]
+
+  if (minutes < 60) return `${minutes}${m}`
 
   const hours = Math.floor(minutes / 60)
 
-  return hours < 24 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`
+  return hours < 24 ? `${hours}${h} ${minutes % 60}${m}` : `${Math.floor(hours / 24)}${d} ${hours % 24}${h}`
 }

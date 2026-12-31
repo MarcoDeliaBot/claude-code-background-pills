@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- The pills speak 24 languages: Arabic, Chinese (simplified and traditional), Czech, Dutch,
+  English, French, German, Greek, Hindi, Indonesian, Italian, Japanese, Korean, Polish,
+  Portuguese, Romanian, Russian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. They
+  follow the language Claude Code is set to, then that of the computer. `/pills lang it` picks one,
+  `/pills lang auto` goes back.
+- `/pills` alone lists everything it can change.
+- Cyrillic, Greek, Arabic, Hindi and Thai names are no longer drawn too tight in their pill.
+
 ## 0.8.1
 
 - To the right of the message box, in the desktop app, a limit under 80% is quieter: its bar and

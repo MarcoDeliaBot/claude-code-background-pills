@@ -9,6 +9,7 @@
 //   that fails turns red with a ✗ for thirty;
 // - the plan's limits (5 hours, week) have a pill each: while work runs, and
 //   from 80% used on at any time (`/pills limits on | off | auto`);
+// - its words are in the person's language, one of those in lang.ts (`/pills lang`);
 // - pills that do not fit the row are counted in a last «+N».
 // The row sits above the message box (the band) or under it, as the person
 // picks with `/pills above` or `/pills below`; the pick is kept across
@@ -36,6 +37,8 @@ export { sleepMs } from './wait'
 
 import { sha256 } from './hash'
 import { ALERT_AT, NO_LIMITS, WARN_AT, firstToRunOut, liveWindows, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
+import { LANGUAGES, languageOf, say, speak } from './lang'
+import type { Language } from './lang'
 import { cells, characters, clip, isWide, printable } from './text'
 import { sleepMs } from './wait'
 import type {
@@ -77,8 +80,8 @@ const NAME_MAX = 24
 
 const HISTORY_KEY = 'durations'
 const PLACE_KEY = 'position'
-const WHERE = { above: 'above', below: 'below', right: 'to the right of' } as const
 const LIMITS_KEY = 'limits'
+const LANGUAGE_KEY = 'language'
 const READING_KEY = 'reading'
 /** The status line waits this long for the row before it speaks. */
 const STATUS_GRACE_MS = 2500
@@ -328,12 +331,12 @@ function workflowPill(w: TrackedWorkflow, now: number): Pill {
   const n = w.phases.length
   const detail: string[] = []
 
-  if (p.phaseIndex >= 0) detail.push(`phase ${p.phaseIndex + 1} of ${n}: ${w.phases[p.phaseIndex]}`)
-  else if (phase !== undefined) detail.push(`phase ${phase}`)
-  else if (n > 0) detail.push(`${n} phases`)
+  if (p.phaseIndex >= 0) detail.push(say('phaseOf', { n: p.phaseIndex + 1, total: n, name: w.phases[p.phaseIndex] ?? '' }))
+  else if (phase !== undefined) detail.push(say('phase', { name: phase }))
+  else if (n > 0) detail.push(say('phases', { n }))
 
-  detail.push(p.started === 0 ? 'starting' : `${p.done} of ${p.started} agents done`)
-  detail.push(`running for ${since(w.isExactStart, spent)}`)
+  detail.push(p.started === 0 ? say('starting') : say('agents', { n: p.done, total: p.started }))
+  detail.push(say('running', { time: since(w.isExactStart, spent) }))
 
   const left = workflowLeft(w, p, now)
   let time = since(w.isExactStart, spent)
@@ -344,7 +347,7 @@ function workflowPill(w: TrackedWorkflow, now: number): Pill {
     isCountdown = true
   } else if (left !== undefined) {
     time = `+${clock(-left)}`
-    detail.push('over its usual time')
+    detail.push(say('over'))
   }
 
   return {
@@ -365,10 +368,10 @@ function shellPill(s: TrackedShell, now: number): Pill {
   const expected = s.expectedMs !== undefined && s.expectedMs > 0 ? s.expectedMs : undefined
   const how =
     s.expectedFrom === 'command'
-      ? 'length stated in the command'
+      ? say('stated')
       : s.expectedFrom === 'history' && expected !== undefined
-        ? `usually ${clock(expected)}`
-        : 'length not known yet'
+        ? say('usually', { time: clock(expected) })
+        : say('unknown')
   const pill: Pill = {
     key: `c-${s.id}`,
     kind: 'command',
@@ -376,7 +379,7 @@ function shellPill(s: TrackedShell, now: number): Pill {
     name: clip(s.command, NAME_MAX),
     time: since(s.isExactStart, spent),
     isCountdown: false,
-    detail: `${clip(s.command, 80)} · ${how} · running for ${since(s.isExactStart, spent)}`,
+    detail: `${clip(s.command, 80)} · ${how} · ${say('running', { time: since(s.isExactStart, spent) })}`,
   }
 
   if (expected === undefined || !s.isExactStart) return pill
@@ -387,7 +390,7 @@ function shellPill(s: TrackedShell, now: number): Pill {
     return {
       ...pill,
       time: `+${clock(-left)}`,
-      detail: `${pill.detail} · over its ${s.expectedFrom === 'history' ? 'usual' : 'expected'} time`,
+      detail: `${pill.detail} · ${say('over')}`,
     }
   }
 
@@ -415,7 +418,7 @@ function agentPill(a: LiveAgent, now: number): Pill {
     name: clip(a.description, NAME_MAX),
     time: since(a.isExactStart !== false, now - a.startTime),
     isCountdown: false,
-    detail: [doing, a.tokenCount > 0 ? `${tokens(a.tokenCount)} tokens` : 'starting']
+    detail: [doing, a.tokenCount > 0 ? say('tokens', { n: tokens(a.tokenCount) }) : say('starting')]
       .filter((x): x is string => x !== undefined)
       .join(' · '),
   }
@@ -429,12 +432,12 @@ function donePill(f: FinishedPill): Pill {
     name: f.name,
     ...(f.isFailed === true
       ? {
-          time: 'failed',
+          time: say('failed'),
           isCountdown: false,
-          detail: f.exitCode === undefined ? 'failed' : `failed · exit code ${f.exitCode}`,
+          detail: f.exitCode === undefined ? say('failed') : `${say('failed')} · ${say('exit', { n: f.exitCode })}`,
           isFailed: true,
         }
-      : { time: 'done', isCountdown: false, detail: 'finished', isDone: true }),
+      : { time: say('done'), isCountdown: false, detail: say('done'), isDone: true }),
   }
 }
 
@@ -459,8 +462,8 @@ export function buildPills(l: Work, lv: Live, now: number): Pill[] {
 }
 
 const LIMIT_NAMES = {
-  five_hour: { short: '5h limit', long: '5-hour limit' },
-  seven_day: { short: 'week limit', long: 'weekly limit' },
+  five_hour: { short: 'five', long: 'fiveLong' },
+  seven_day: { short: 'week', long: 'weekLong' },
 } as const
 
 /** The limits' pills: `auto` shows them while work runs, and at any time from 80% used. */
@@ -475,19 +478,19 @@ export function limitPills(l: Limits, mode: LimitsMode, isBusy: boolean, now: nu
       const percent = `${l.readAt === undefined ? '' : '~'}${Math.floor(w.percentUsed)}%`
       const left = w.resetsAt === undefined ? undefined : until(w.resetsAt - now)
       const out = w.kind === 'five_hour' ? runsOutAt(l, now) : weekRunsOutAt(l, now)
-      const detail = [`${long}: ${percent} used`]
+      const detail = [say('used', { name: say(long), percent })]
 
-      if (left !== undefined) detail.push(`resets in ${left}`)
-      if (l.readAt !== undefined) detail.push(`last read ${until(now - l.readAt)} ago`)
+      if (left !== undefined) detail.push(say('resets', { time: left }))
+      if (l.readAt !== undefined) detail.push(say('readAgo', { time: until(now - l.readAt) }))
       if (out !== undefined && w.percentUsed < 100) {
-        detail.push(`at this pace it runs out in ~${until(out - now)} (estimate)`)
+        detail.push(say('pace', { time: until(out - now) }))
       }
 
       return {
         key: `l-${w.kind}`,
         kind: 'limit' as const,
         start: 0,
-        name: short,
+        name: say(short),
         fraction: Math.max(0, Math.min(1, w.percentUsed / 100)),
         percent,
         time: left ?? '',
@@ -509,8 +512,8 @@ export function withLimitWarning(pills: readonly Pill[], l: Limits, now: number)
           ...p,
           detail:
             first.at <= now
-              ? `${p.detail} · ${first.name} reached`
-              : `${p.detail} · the ${first.name} may run out first, in ~${until(first.at - now)} (estimate)`,
+              ? `${p.detail} · ${say('reached', { name: first.name })}`
+              : `${p.detail} · ${say('first', { name: first.name, time: until(first.at - now) })}`,
         },
   )
 }
@@ -627,9 +630,9 @@ export function statusText(pills: readonly Pill[], now: number, limitsShown: rea
   const frame = FRAMES[Math.floor(now / 1000) % 4] ?? '◐'
   const word = (p: Pill) =>
     p.isDone === true
-      ? `✓ ${p.name} done`
+      ? `✓ ${p.name} ${say('done')}`
       : p.isFailed === true
-        ? `✗ ${p.name} failed`
+        ? `✗ ${p.name} ${say('failed')}`
         : p.fraction === undefined
           ? `${frame} ${p.name} ${p.time}`
           : `${p.name} ${textBar(p.fraction)} ${p.percent ?? ''} ${p.time}`.replace(/\s+/g, ' ').trim()
@@ -684,6 +687,11 @@ export function textWidth(text: string, isBold = false, font = 12.5): number {
 
   for (const c of characters(text)) {
     if (isWide(c)) w += 12.8
+    // Cyrillic and Greek run wider than Latin; so do Devanagari, Thai and Arabic.
+    else if (/[\u0370-\u052f]/.test(c)) w += /\p{Lu}/u.test(c) ? 9.2 : 7.6
+    else if (/[\u0900-\u097f]/.test(c)) w += 9.6
+    else if (/[\u0e00-\u0e7f]/.test(c)) w += 8
+    else if (/[\u0600-\u06ff]/.test(c)) w += 7.8
     else if (/[ilIj.,:;!|'’ ]/.test(c)) w += 3.7
     else if (/[mwMW@%]/.test(c)) w += 10.4
     else if (/[0-9~+]/.test(c)) w += 7.3
@@ -1170,6 +1178,37 @@ function soon($: Dollar): void {
   void tick($)
 }
 
+/**
+ * The language to speak: the one picked with `/pills lang`, else the one Claude
+ * Code is set to answer in, else the computer's; English when none is known.
+ */
+async function pickLanguage($: Dollar): Promise<Language> {
+  const asked = [
+    () => $.store.get(LANGUAGE_KEY),
+    () => $.settings.read({ key: 'language' }),
+    () => $.env.get('LC_ALL'),
+    () => $.env.get('LC_MESSAGES'),
+    () => $.env.get('LANG'),
+    async () => Intl.DateTimeFormat().resolvedOptions().locale,
+  ]
+
+  for (const ask of asked) {
+    const found = languageOf(await ask().catch(() => undefined))
+
+    if (found !== undefined) return found
+  }
+
+  return 'en'
+}
+
+async function registerCommand($: Dollar): Promise<void> {
+  await $.command.register({
+    name: 'pills',
+    description: say('about'),
+    argumentHint: '[above | below | right | limits on|off|auto | lang <code>|auto]',
+  })
+}
+
 /** Takes the plan's limits as Claude Code last read them. */
 async function readLimits($: Dollar, readings: Parameters<typeof takeLimits>[1]): Promise<void> {
   const now = await $.clock.now()
@@ -1203,6 +1242,12 @@ export const register: Register = on => {
     const started = await next(e)
 
     try {
+      speak(await pickLanguage($))
+    } catch {
+      // English.
+    }
+
+    try {
       // Up to 0.6.0 the history held commands as written: those entries go.
       const old = await readHistory($)
       const clean = onlyFingerprints(old)
@@ -1233,10 +1278,7 @@ export const register: Register = on => {
       const kept = await $.store.get(PLACE_KEY)
 
       await update($, place, () => (kept === 'below' || kept === 'right' ? kept : 'above'))
-      await $.command.register({
-        name: 'pills',
-        description: 'Background pills: /pills above, below or right, /pills limits on | off | auto',
-      })
+      await registerCommand($)
     } catch {
       // The pills stay above; the command can be missing.
     }
@@ -1325,7 +1367,7 @@ export const register: Register = on => {
         ))}
         {more === undefined ? null : (
           <Box key="more" flexShrink={0} flexDirection="row" alignItems="center" gap="xs">
-            <Svg source={more.source} alt={`${hidden.length} more`} width={more.width} height={PILL_HEIGHT} />
+            <Svg source={more.source} alt={say('more', { n: hidden.length })} width={more.width} height={PILL_HEIGHT} />
             <Box display="none" hover={{ display: 'flex' }}>
               <Text dimColor wrap="truncate-end">
                 {hidden.map(p => p.name).join(', ')}
@@ -1388,19 +1430,17 @@ export const register: Register = on => {
   })
 
   // `/pills above`, `below`, `right`: where the row sits; `/pills limits …`: when the
-  // limits show. Both kept for later sessions.
+  // limits show; `/pills lang …`: the language. All kept for later sessions.
   on('command.run', { command: 'pills' }, async ($, e) => {
     const word = e.args.trim().toLowerCase().replace(/\s+/g, ' ')
+    const answer = (text: string) => ({ text, isTextDisplayOnly: true }) as const
 
     if (word === 'above' || word === 'below' || word === 'right') {
       await update($, place, () => word)
       await $.store.set(PLACE_KEY, word).catch(() => undefined)
       soon($)
 
-      return {
-        text: `Background pills now show ${WHERE[word]} the message box. The choice is kept for new sessions.`,
-        isTextDisplayOnly: true,
-      }
+      return answer(`${say(word)} ${say('kept')}`)
     }
 
     const mode = /^limits(?:\s+(on|off|auto))?$/.exec(word)
@@ -1414,24 +1454,36 @@ export const register: Register = on => {
         soon($)
       }
 
-      const says = {
-        on: 'always show',
-        off: 'never show',
-        auto: 'show while work runs, and at any time from 80% used',
-      }[picked ?? (await read($, limitsMode))]
+      return answer(`${say(picked ?? (await read($, limitsMode)))}\n/pills limits on | off | auto`)
+    }
 
-      return {
-        text: `The 5-hour and weekly limits ${says}. Change it with /pills limits on, off or auto.`,
-        isTextDisplayOnly: true,
+    const lang = /^lang(?:uage)?(?:\s+(.+))?$/.exec(word)
+
+    if (lang !== null) {
+      const picked = lang[1] === 'auto' ? 'auto' : languageOf(lang[1])
+
+      if (picked === undefined) {
+        const codes = Object.keys(LANGUAGES).join(', ')
+
+        return answer(lang[1] === undefined ? `/pills lang auto | ${codes}` : `${say('noLanguage')} ${codes}`)
       }
+
+      await $.store.set(LANGUAGE_KEY, picked).catch(() => undefined)
+      speak(picked === 'auto' ? await pickLanguage($) : picked)
+      await registerCommand($).catch(() => undefined)
+      soon($)
+
+      return answer(`${say('language')} ${say('kept')}`)
     }
 
-    const where = await read($, place)
-
-    return {
-      text: `Background pills show ${WHERE[where]} the message box. Type /pills above, /pills below or /pills right to move them, /pills limits on, off or auto for the plan limits.`,
-      isTextDisplayOnly: true,
-    }
+    return answer(
+      [
+        say(await read($, place)),
+        `${say('place')}: /pills above | below | right`,
+        `${say('limits')}: /pills limits on | off | auto`,
+        `${say('languages')}: /pills lang auto | it | es | fr | de | …`,
+      ].join('\n'),
+    )
   })
 
   // A workflow starts: its name and phases, its run and task ids.
