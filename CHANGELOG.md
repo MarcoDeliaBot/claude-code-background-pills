@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- To the right of the message box, in the desktop app, a limit under 80% is quieter: its bar and
+  time are grey and its outline is dimmed. From 80% it is amber and from 95% red, as before.
+
 ## 0.8.0
 
 - `/pills right` puts the pills in the free space to the right of the message box, with no grey

@@ -1360,7 +1360,11 @@ export const register: Register = on => {
 
     const { Box, Text } = $.ui.resolve(e)
     // On the terminal an outline costs two rows, more than the prompt has.
-    const outline = e.surface === 'terminal' ? {} : { borderStyle: 'round', paddingX: 1 }
+    const isTerminal = e.surface === 'terminal'
+    const outline = isTerminal ? {} : { borderStyle: 'round', paddingX: 1 }
+    // A limit with nothing to warn about stays quieter than the message box: grey
+    // bar and time, and a dimmed outline. The terminal's `subtle` is too dark to read.
+    const toneOf = (p: Pill) => termColor(p) ?? (isTerminal ? undefined : 'subtle')
 
     return (
       <Box flexDirection="column" alignItems="flex-start">
@@ -1370,12 +1374,12 @@ export const register: Register = on => {
             flexDirection="row"
             gap={1}
             {...outline}
-            {...(e.surface === 'terminal' ? {} : { borderColor: termColor(r.pill) ?? 'subtle' })}
+            {...(isTerminal ? {} : { borderColor: toneOf(r.pill), borderDimColor: termColor(r.pill) === undefined })}
           >
-            {r.mark === '' ? null : <Text color={termColor(r.pill)}>{r.mark}</Text>}
+            {r.mark === '' ? null : <Text color={toneOf(r.pill)}>{r.mark}</Text>}
             <Text bold>{r.name}</Text>
             {r.percent === '' ? null : <Text>{r.percent}</Text>}
-            {r.time === '' ? null : <Text color={termColor(r.pill)}>{r.time}</Text>}
+            {r.time === '' ? null : <Text color={toneOf(r.pill)}>{r.time}</Text>}
           </Box>
         ))}
         {fit.hidden === 0 ? null : <Text dimColor>{`+${fit.hidden}`}</Text>}
