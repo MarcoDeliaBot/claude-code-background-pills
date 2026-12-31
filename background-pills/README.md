@@ -12,6 +12,8 @@ it runs.
   a command states its wait, estimated (`~`) from earlier runs or from a workflow's pace otherwise.
 - When the program prints its own percent (pytest, tqdm, ninja, curl, ffmpeg, Docker and many
   more), the pill shows that one.
+- Commands Claude waits for have a pill too once they last 4 seconds, Code Mode's included
+  (`/pills commands off` hides them).
 - `⚠` when work stands still. **Stop** in the detail, or `/pills stop`. Model and cost of each agent.
 - Work with no known end shows a breathing dot, a passing light and the time running.
 - Pointing at a pill shows its detail on the same row.

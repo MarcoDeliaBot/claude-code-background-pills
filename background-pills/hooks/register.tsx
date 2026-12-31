@@ -21,7 +21,8 @@
 // - Workflow tool calls (name and phases from the script's meta, run and task ids);
 // - agent.spawn of a workflow's agents, turn.complete of each (done);
 //   the phase from the agent's meta file the run writes in its transcript folder;
-// - Bash / PowerShell calls answered with a backgroundTaskId;
+// - Bash / PowerShell calls answered with a backgroundTaskId, and those Claude waits for
+//   (Code Mode's among them) once they last 4 seconds (`/pills commands on | off`);
 // - task notifications (prompt.submit, origin task-notification) for each end;
 // - classic.Stop's background_tasks, the session's own list of what is in flight;
 // - the output file Claude Code names for each background command, for its percent;
@@ -68,6 +69,7 @@ const place = atom({ plugin: 'background-pills', key: 'place' } as const, 'above
 
 const limits = atom({ plugin: 'background-pills', key: 'limits' } as const, NO_LIMITS)
 const asking = atom({ plugin: 'background-pills', key: 'asking' } as const, { key: '', at: 0 })
+const waited = atom({ plugin: 'background-pills', key: 'waited' } as const, true)
 const limitsMode = atom({ plugin: 'background-pills', key: 'limitsMode' } as const, 'auto' as LimitsMode)
 
 const TICK_MS = 1000
@@ -86,6 +88,7 @@ const HISTORY_KEY = 'durations'
 const PLACE_KEY = 'position'
 const LIMITS_KEY = 'limits'
 const LANGUAGE_KEY = 'language'
+const WAITED_KEY = 'commands'
 const READING_KEY = 'reading'
 /** The status line waits this long for the row before it speaks. */
 const STATUS_GRACE_MS = 2500
@@ -99,6 +102,8 @@ const TAIL_BYTES = 64 * 1024
 /** A command that was counting and stops, or an agent with no news: said after this long. */
 const STILL_MS = 120_000
 const AGENT_STILL_MS = 300_000
+/** A command Claude waits for has no pill before this: most end sooner. */
+const WAITED_MS = 4000
 /** How long the first press of Stop waits for the second. */
 const SURE_MS = 5000
 
@@ -416,7 +421,7 @@ function countingPill(s: TrackedShell, p: ShellProgress, pill: Pill, now: number
   const usualLeft = s.expectedMs === undefined || !s.isExactStart ? undefined : s.expectedMs - (now - s.startedAt)
   const left = isStill ? undefined : (known ?? usualLeft)
   const detail = [
-    clip(s.command, 80),
+    clip(commandName(s.command), 80),
     ...(p.count === undefined ? [] : [p.count]),
     say('read'),
     ...(isStill ? [say('still', { time: clock(quiet) })] : []),
@@ -433,6 +438,18 @@ function countingPill(s: TrackedShell, p: ShellProgress, pill: Pill, now: number
   }
 }
 
+/** The command without the change of folder in front, which says nothing of what it does. */
+export function commandName(command: string): string {
+  const rest = command.replace(/^\s*(?:cd|Set-Location|pushd)\s+(?:\/d\s+)?(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|\r?\n)\s*/i, '')
+
+  return rest.trim() === '' ? command : rest
+}
+
+/** Whether a command has a pill yet. */
+function isShown(s: TrackedShell, now: number): boolean {
+  return s.isWaited !== true || now - s.startedAt >= WAITED_MS
+}
+
 function shellPill(s: TrackedShell, now: number): Pill {
   const spent = now - s.startedAt
   const expected = s.expectedMs !== undefined && s.expectedMs > 0 ? s.expectedMs : undefined
@@ -446,11 +463,11 @@ function shellPill(s: TrackedShell, now: number): Pill {
     key: `c-${s.id}`,
     kind: 'command',
     start: s.startedAt,
-    name: clip(s.command, NAME_MAX),
+    name: clip(commandName(s.command), NAME_MAX),
     time: since(s.isExactStart, spent),
     isCountdown: false,
-    taskId: s.id,
-    detail: `${clip(s.command, 80)} · ${how} · ${say('running', { time: since(s.isExactStart, spent) })}`,
+    ...(s.isWaited === true ? {} : { taskId: s.id }),
+    detail: `${clip(commandName(s.command), 80)} · ${how} · ${say('running', { time: since(s.isExactStart, spent) })}`,
   }
 
   if (s.progress !== undefined) return countingPill(s, s.progress, pill, now)
@@ -542,7 +559,7 @@ export function buildPills(l: Work, lv: Live, now: number): Pill[] {
   const pills = [
     ...l.workflows.map(w => workflowPill(w, now, lv.workflowUsd?.[w.runId])),
     ...lv.agents.map(a => agentPill(a, now)),
-    ...l.shells.map(s => shellPill(s, now)),
+    ...l.shells.filter(s => isShown(s, now)).map(s => shellPill(s, now)),
     ...(l.finished ?? []).filter(f => isFresh(f, now)).map(donePill),
   ]
 
@@ -1020,7 +1037,7 @@ export function reconcile(t: Work, listed: readonly ListedTask[], now: number): 
   // The notification of an end often comes after the list has dropped the task.
   const gone: GoneTask[] = [
     ...(t.gone ?? []).filter(g => now - g.at < GONE_MS),
-    ...t.shells.filter(s => !ids.has(s.id)).map(shell => ({ at: now, shell })),
+    ...t.shells.filter(s => !ids.has(s.id) && s.isWaited !== true).map(shell => ({ at: now, shell })),
     ...t.workflows.filter(w => w.taskId !== undefined && !ids.has(w.taskId)).map(workflow => ({ at: now, workflow })),
   ].slice(-20)
 
@@ -1073,6 +1090,152 @@ async function saveDurations($: Dollar, durations: ReadonlyArray<readonly [strin
 /** The folder Claude Code writes the outputs of this session's commands to, once one is named. */
 let outputDir: string | undefined
 
+/** The outputs in that folder when each command Claude waits for began: its own is the one that is new. */
+const outputsBefore = new Map<string, ReadonlySet<string>>()
+/** When each of them really began, after any question for permission. */
+const beganAt = new Map<string, number>()
+
+/** Finds the folder of the outputs, `<temporary>/claude…/<project>/<session>/tasks`, before a task names it. */
+async function findOutputDir($: Dollar): Promise<string | undefined> {
+  if (outputDir !== undefined) return outputDir
+
+  const id = await $.session.id()
+  const roots = [await $.env.get('TMPDIR'), await $.env.get('TEMP'), await $.env.get('TMP'), '/tmp']
+
+  for (const root of new Set(roots)) {
+    if (root === undefined || root === '') continue
+
+    for (const top of await $.fs.list(root).catch(() => [])) {
+      if (top.kind !== 'dir' || !top.name.startsWith('claude')) continue
+
+      for (const project of await $.fs.list(joinPath(root, top.name)).catch(() => [])) {
+        if (project.kind !== 'dir') continue
+
+        const dir = joinPath(joinPath(joinPath(joinPath(root, top.name), project.name), id), 'tasks')
+        const found = await $.fs.stat(dir).catch(() => undefined)
+
+        if (found?.kind === 'dir') return (outputDir = dir)
+      }
+    }
+  }
+
+  return undefined
+}
+
+async function outputNames($: Dollar): Promise<Set<string>> {
+  const dir = outputDir ?? (await findOutputDir($).catch(() => undefined))
+  const entries = dir === undefined ? [] : await $.fs.list(dir).catch(() => [])
+
+  return new Set(entries.filter(x => x.kind === 'file' && /^b[a-z0-9]+\.output$/.test(x.name)).map(x => x.name))
+}
+
+/**
+ * Gives each command Claude waits for its output file: the one new since it
+ * began, the latest command first. Where two could be it, none is taken: no
+ * percent is better than another command's.
+ */
+export function matchOutputs(
+  commands: ReadonlyArray<{ id: string; startedAt: number }>,
+  before: ReadonlyMap<string, ReadonlySet<string>>,
+  names: ReadonlySet<string>,
+  held: ReadonlySet<string>,
+): Map<string, string> {
+  const taken = new Set(held)
+  const found = new Map<string, string>()
+
+  for (const c of [...commands].sort((a, b) => b.startedAt - a.startedAt)) {
+    const old = before.get(c.id)
+    const fresh = old === undefined ? [] : [...names].filter(n => !old.has(n) && !taken.has(n))
+
+    if (fresh.length !== 1 || fresh[0] === undefined) continue
+
+    taken.add(fresh[0])
+    found.set(c.id, fresh[0])
+  }
+
+  return found
+}
+
+async function claimOutputs($: Dollar): Promise<void> {
+  const { shells } = await read($, work)
+  const now = await $.clock.now()
+  const open = shells.filter(s => s.isWaited === true && s.outputFile === undefined && s.expectedFrom !== 'command')
+
+  if (!open.some(s => isShown(s, now))) return
+
+  const names = await outputNames($)
+  const dir = outputDir
+
+  if (dir === undefined) return
+
+  const held = new Set(shells.flatMap(s => (s.outputFile === undefined ? (s.isWaited === true ? [] : [`${s.id}.output`]) : [s.outputFile.replace(/^.*[\\/]/, '')])))
+  const found = matchOutputs(open, outputsBefore, names, held)
+
+  if (found.size === 0) return
+
+  await update($, work, t => ({
+    ...t,
+    shells: t.shells.map(s => {
+      const name = found.get(s.id)
+
+      return name === undefined ? s : { ...s, outputFile: joinPath(dir, name) }
+    }),
+  }))
+}
+
+/** A command as tracked from its start: how long it should take, when anything says so. */
+async function newShell($: Dollar, id: string, command: string, startedAt: number): Promise<TrackedShell> {
+  const slept = sleepMs(command)
+  const before = slept === undefined ? usual(await readHistory($), historyKey('cmd', command)) : undefined
+
+  return {
+    id,
+    command,
+    startedAt,
+    isExactStart: true,
+    ...(slept !== undefined
+      ? { expectedMs: slept, expectedFrom: 'command' as const }
+      : before !== undefined
+        ? { expectedMs: before, expectedFrom: 'history' as const }
+        : {}),
+  }
+}
+
+/** The end of a command Claude waited for: its mark if it had a pill, its time kept if it went well. */
+async function endWaited($: Dollar, id: string, ran: { isError?: boolean; text?: string; result?: unknown } | undefined): Promise<void> {
+  outputsBefore.delete(id)
+
+  const now = await $.clock.now()
+  const shell = (await read($, work)).shells.find(s => s.id === id)
+
+  if (shell === undefined) return
+
+  const answer = ran?.result as { interrupted?: boolean; backgroundTaskId?: string } | undefined
+  // Stopped by the person, or gone on in the background: no end to mark.
+  const isOver = ran !== undefined && answer?.interrupted !== true && typeof answer?.backgroundTaskId !== 'string'
+  const code = /^Exit code (\d+)/.exec(ran?.text ?? '')?.[1]
+  const isFailed = ran?.isError === true
+  const done: FinishedPill[] =
+    isOver && isShown(shell, now) && (!isFailed || code !== undefined)
+      ? [
+          {
+            key: `c-${id}`,
+            name: clip(commandName(shell.command), NAME_MAX),
+            start: shell.startedAt,
+            at: now,
+            ...(isFailed ? { isFailed, exitCode: Number(code) } : {}),
+          },
+        ]
+      : []
+
+  await update($, work, t => withFinished({ ...t, shells: t.shells.filter(s => s.id !== id) }, done, now))
+
+  // Short ones would push the long ones, whose time is worth knowing, out of the history.
+  if (isOver && !isFailed && isShown(shell, now) && shell.expectedFrom !== 'command') {
+    await saveDurations($, [[historyKey('cmd', shell.command), now - shell.startedAt]]).catch(() => undefined)
+  }
+}
+
 /** The file a background command's answer says its output goes to. */
 export function outputFileOf(result: unknown, text: string | undefined): string | undefined {
   const named = (result as { backgroundOutputPath?: unknown } | undefined)?.backgroundOutputPath
@@ -1091,7 +1254,7 @@ async function readOutputs($: Dollar): Promise<void> {
     // A wait's end is exact already.
     if (s.expectedFrom === 'command') continue
 
-    const file = s.outputFile ?? (outputDir === undefined ? undefined : joinPath(outputDir, `${s.id}.output`))
+    const file = s.outputFile ?? (outputDir === undefined || s.isWaited === true ? undefined : joinPath(outputDir, `${s.id}.output`))
 
     if (file === undefined) continue
 
@@ -1180,6 +1343,7 @@ async function pressStop($: Dollar, p: Pill): Promise<void> {
 }
 
 async function refresh($: Dollar): Promise<void> {
+  await claimOutputs($).catch(() => undefined)
   await readOutputs($).catch(() => undefined)
 
   const l = await read($, work)
@@ -1262,7 +1426,7 @@ async function refresh($: Dollar): Promise<void> {
   }
 
   const isBusy =
-    l.workflows.length + l.shells.length + agents.length + finished.length + justDone.length > 0
+    l.workflows.length + l.shells.filter(s => isShown(s, now)).length + agents.length + finished.length + justDone.length > 0
 
   const plan = await read($, limits)
   const shownLimits = limitPills(plan, await read($, limitsMode), isBusy, now)
@@ -1415,7 +1579,7 @@ async function registerCommand($: Dollar): Promise<void> {
   await $.command.register({
     name: 'pills',
     description: say('about'),
-    argumentHint: '[above | below | right | limits on|off|auto | stop | lang <code>|auto]',
+    argumentHint: '[above | below | right | limits on|off|auto | commands on|off | stop | lang <code>|auto]',
   })
 }
 
@@ -1484,6 +1648,10 @@ export const register: Register = on => {
       const mode = await $.store.get(LIMITS_KEY)
 
       await update($, limitsMode, () => (mode === 'on' || mode === 'off' ? mode : 'auto'))
+
+      const commands = await $.store.get(WAITED_KEY)
+
+      await update($, waited, () => commands !== 'off')
 
       const kept = await $.store.get(PLACE_KEY)
 
@@ -1676,6 +1844,21 @@ export const register: Register = on => {
       return answer(`${say(picked ?? (await read($, limitsMode)))}\n/pills limits on | off | auto`)
     }
 
+    const commands = /^commands(?:\s+(on|off))?$/.exec(word)
+
+    if (commands !== null) {
+      if (commands[1] !== undefined) {
+        const isOn = commands[1] === 'on'
+
+        await update($, waited, () => isOn)
+        await $.store.set(WAITED_KEY, commands[1]).catch(() => undefined)
+        if (!isOn) await update($, work, t => ({ ...t, shells: t.shells.filter(s => s.isWaited !== true) }))
+        soon($)
+      }
+
+      return answer(`${say((await read($, waited)) ? 'waitedOn' : 'waitedOff')}\n/pills commands on | off`)
+    }
+
     const stop = /^(?:stop|list)(?:\s+(\d+))?$/.exec(word)
 
     if (stop !== null) {
@@ -1721,6 +1904,7 @@ export const register: Register = on => {
         say(await read($, place)),
         `${say('place')}: /pills above | below | right`,
         `${say('limits')}: /pills limits on | off | auto`,
+        `${say('waited')}: /pills commands on | off`,
         `${say('stop')}: /pills stop`,
         `${say('languages')}: /pills lang auto | it | es | fr | de | …`,
         ...(spent === undefined ? [] : [say('cost', { usd: dollars(spent) })]),
@@ -1851,6 +2035,43 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A command Claude waits for, once it is allowed to run: Code Mode's scripts run theirs this way too.
+  // A subagent's is left to the subagent's own pill.
+  on('tool.run', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
+    const id = e.tool_use_id
+    let isTracked = false
+
+    try {
+      const now = await $.clock.now()
+
+      beganAt.set(id, now)
+
+      if (e.run_in_background !== true && e.agentId === undefined && (await read($, waited))) {
+        const shell = await newShell($, id, typeof e.command === 'string' ? e.command : '', now)
+
+        outputsBefore.set(id, await outputNames($))
+        await update($, work, t => ({ ...t, shells: [...t.shells, { ...shell, isWaited: true }] }))
+        ensureTimer($)
+        isTracked = true
+      }
+    } catch {
+      // It runs all the same, with no pill.
+    }
+
+    let ran: Awaited<ReturnType<typeof next>> | undefined
+
+    try {
+      ran = await next(e)
+
+      return ran
+    } finally {
+      if (isTracked) {
+        await endWaited($, id, ran).catch(() => undefined)
+        soon($)
+      }
+    }
+  }).catch(($, e, next) => next(e))
+
   // A shell command goes to the background (run_in_background, or ctrl+b).
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
     const ran = await next(e)
@@ -1864,20 +2085,11 @@ export const register: Register = on => {
 
       const now = await $.clock.now()
       const command = typeof e.command === 'string' ? e.command : ''
-      const slept = sleepMs(command)
-      const before = slept === undefined ? usual(await readHistory($), historyKey('cmd', command)) : undefined
       const outputFile = outputFileOf(ran.result, ran.text)
+      // One that Claude waited for first, and that then went on by itself, began before.
       const shell: TrackedShell = {
-        id,
-        command,
-        startedAt: now,
-        isExactStart: true,
+        ...(await newShell($, id, command, beganAt.get(e.tool_use_id) ?? now)),
         ...(outputFile === undefined ? {} : { outputFile }),
-        ...(slept !== undefined
-          ? { expectedMs: slept, expectedFrom: 'command' as const }
-          : before !== undefined
-            ? { expectedMs: before, expectedFrom: 'history' as const }
-            : {}),
       }
 
       if (outputFile !== undefined) outputDir = outputFile.replace(/[\\/][^\\/]*$/, '')
@@ -1888,6 +2100,8 @@ export const register: Register = on => {
       soon($)
     } catch {
       // Found again at the next turn's end.
+    } finally {
+      beganAt.delete(e.tool_use_id)
     }
 
     return ran
@@ -1939,7 +2153,7 @@ export const register: Register = on => {
             const endedAt = past?.at ?? now
 
             if (shell !== undefined) {
-              done.push({ key: `c-${shell.id}`, name: clip(shell.command, NAME_MAX), start: shell.startedAt, ...mark })
+              done.push({ key: `c-${shell.id}`, name: clip(commandName(shell.command), NAME_MAX), start: shell.startedAt, ...mark })
 
               if (!isFailed && shell.isExactStart && sleepMs(shell.command) === undefined) {
                 durations.push([historyKey('cmd', shell.command), endedAt - shell.startedAt])

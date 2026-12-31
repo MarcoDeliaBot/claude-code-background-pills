@@ -27,6 +27,8 @@ const en = {
   read: 'percent read from its output', still: 'nothing new for {time}', cost: '≈${usd} at API prices (estimate)',
   stop: 'Stop', sure: 'Sure? Stop',
   stopped: '{name}: stopped.', notStopped: '{name}: it could not be stopped.', idle: 'Nothing is running in the background.',
+  waitedOn: 'Commands that Claude waits for show too, after 4 seconds.',
+  waitedOff: 'Only commands in the background show.', waited: 'Commands Claude waits for',
 }
 
 export type Words = typeof en
@@ -56,6 +58,8 @@ const it: Words = {
   read: 'percentuale letta da ciò che scrive', still: 'nessuna novità da {time}', cost: '≈${usd} a prezzi API (stima)',
   stop: 'Ferma', sure: 'Sicuro? Ferma',
   stopped: '{name}: fermato.', notStopped: '{name}: non è stato possibile fermarlo.', idle: 'Non c’è nessun lavoro in background.',
+  waitedOn: 'Si vedono anche i comandi che Claude aspetta, dopo 4 secondi.',
+  waitedOff: 'Si vedono solo i comandi in background.', waited: 'Comandi che Claude aspetta',
 }
 
 const es: Words = {
@@ -83,6 +87,8 @@ const es: Words = {
   read: 'porcentaje leído de su salida', still: 'sin novedades desde hace {time}', cost: '≈${usd} a precios de API (estimación)',
   stop: 'Detener', sure: '¿Seguro? Detener',
   stopped: '{name}: detenido.', notStopped: '{name}: no se pudo detener.', idle: 'No hay nada en segundo plano.',
+  waitedOn: 'También se ven los comandos que Claude espera, tras 4 segundos.',
+  waitedOff: 'Solo se ven los comandos en segundo plano.', waited: 'Comandos que Claude espera',
 }
 
 const pt: Words = {
@@ -110,6 +116,8 @@ const pt: Words = {
   read: 'percentagem lida da sua saída', still: 'sem novidades há {time}', cost: '≈${usd} a preços de API (estimativa)',
   stop: 'Parar', sure: 'Tem certeza? Parar',
   stopped: '{name}: parado.', notStopped: '{name}: não foi possível parar.', idle: 'Não há nada em segundo plano.',
+  waitedOn: 'Também aparecem os comandos que o Claude espera, após 4 segundos.',
+  waitedOff: 'Só aparecem os comandos em segundo plano.', waited: 'Comandos que o Claude espera',
 }
 
 const fr: Words = {
@@ -137,6 +145,8 @@ const fr: Words = {
   read: 'pourcentage lu dans sa sortie', still: 'rien de nouveau depuis {time}', cost: '≈${usd} au tarif API (estimation)',
   stop: 'Arrêter', sure: 'Sûr ? Arrêter',
   stopped: '{name} : arrêté.', notStopped: '{name} : arrêt impossible.', idle: 'Rien ne tourne en arrière-plan.',
+  waitedOn: 'Les commandes que Claude attend s’affichent aussi, après 4 secondes.',
+  waitedOff: 'Seules les commandes en arrière-plan s’affichent.', waited: 'Commandes que Claude attend',
 }
 
 const de: Words = {
@@ -164,6 +174,8 @@ const de: Words = {
   read: 'Prozentwert aus der Ausgabe gelesen', still: 'nichts Neues seit {time}', cost: '≈${usd} zu API-Preisen (Schätzung)',
   stop: 'Stoppen', sure: 'Sicher? Stoppen',
   stopped: '{name}: gestoppt.', notStopped: '{name}: ließ sich nicht stoppen.', idle: 'Im Hintergrund läuft nichts.',
+  waitedOn: 'Auch Befehle, auf die Claude wartet, sind nach 4 Sekunden zu sehen.',
+  waitedOff: 'Nur Befehle im Hintergrund sind zu sehen.', waited: 'Befehle, auf die Claude wartet',
 }
 
 const nl: Words = {
@@ -191,6 +203,8 @@ const nl: Words = {
   read: 'percentage gelezen uit de uitvoer', still: 'niets nieuws sinds {time}', cost: '≈${usd} tegen API-prijzen (schatting)',
   stop: 'Stop', sure: 'Zeker? Stop',
   stopped: '{name}: gestopt.', notStopped: '{name}: kon niet worden gestopt.', idle: 'Er loopt niets op de achtergrond.',
+  waitedOn: 'Ook opdrachten waarop Claude wacht zijn te zien, na 4 seconden.',
+  waitedOff: 'Alleen opdrachten op de achtergrond zijn te zien.', waited: 'Opdrachten waarop Claude wacht',
 }
 
 const pl: Words = {
@@ -218,6 +232,8 @@ const pl: Words = {
   read: 'procent odczytany z wyjścia programu', still: 'nic nowego od {time}', cost: '≈${usd} według cen API (szacunek)',
   stop: 'Zatrzymaj', sure: 'Na pewno? Zatrzymaj',
   stopped: '{name}: zatrzymano.', notStopped: '{name}: nie udało się zatrzymać.', idle: 'W tle nic nie działa.',
+  waitedOn: 'Widać też polecenia, na które czeka Claude, po 4 sekundach.',
+  waitedOff: 'Widać tylko polecenia w tle.', waited: 'Polecenia, na które czeka Claude',
 }
 
 const ru: Words = {
@@ -245,6 +261,8 @@ const ru: Words = {
   read: 'процент взят из вывода программы', still: 'ничего нового {time}', cost: '≈${usd} по ценам API (оценка)',
   stop: 'Стоп', sure: 'Точно? Стоп',
   stopped: '{name}: остановлено.', notStopped: '{name}: не удалось остановить.', idle: 'В фоне ничего не работает.',
+  waitedOn: 'Команды, которых ждёт Claude, тоже видны — через 4 секунды.',
+  waitedOff: 'Видны только фоновые команды.', waited: 'Команды, которых ждёт Claude',
 }
 
 const uk: Words = {
@@ -272,6 +290,8 @@ const uk: Words = {
   read: 'відсоток узято з виводу програми', still: 'нічого нового {time}', cost: '≈${usd} за цінами API (оцінка)',
   stop: 'Стоп', sure: 'Точно? Стоп',
   stopped: '{name}: зупинено.', notStopped: '{name}: не вдалося зупинити.', idle: 'У фоні нічого не працює.',
+  waitedOn: 'Команди, на які чекає Claude, теж видно — через 4 секунди.',
+  waitedOff: 'Видно лише фонові команди.', waited: 'Команди, на які чекає Claude',
 }
 
 const tr: Words = {
@@ -299,6 +319,8 @@ const tr: Words = {
   read: 'yüzde, programın çıktısından okundu', still: '{time} süredir yeni bir şey yok', cost: '≈${usd}, API fiyatlarıyla (tahmin)',
   stop: 'Durdur', sure: 'Emin misin? Durdur',
   stopped: '{name}: durduruldu.', notStopped: '{name}: durdurulamadı.', idle: 'Arka planda çalışan bir şey yok.',
+  waitedOn: 'Claude’un beklediği komutlar da 4 saniye sonra gösterilir.',
+  waitedOff: 'Yalnızca arka plandaki komutlar gösterilir.', waited: 'Claude’un beklediği komutlar',
 }
 
 const ar: Words = {
@@ -327,6 +349,8 @@ const ar: Words = {
   read: 'النسبة مقروءة من مخرجات البرنامج', still: 'لا جديد منذ {time}', cost: '≈${usd} بأسعار API (تقدير)',
   stop: 'إيقاف', sure: 'متأكد؟ إيقاف',
   stopped: '{name}: تم الإيقاف.', notStopped: '{name}: تعذر الإيقاف.', idle: 'لا شيء يعمل في الخلفية.',
+  waitedOn: 'تظهر أيضًا الأوامر التي ينتظرها Claude بعد 4 ثوانٍ.',
+  waitedOff: 'تظهر أوامر الخلفية فقط.', waited: 'الأوامر التي ينتظرها Claude',
 }
 
 const hi: Words = {
@@ -354,6 +378,8 @@ const hi: Words = {
   read: 'प्रतिशत प्रोग्राम के आउटपुट से लिया गया', still: '{time} से कुछ नया नहीं', cost: '≈${usd} API दरों पर (अनुमान)',
   stop: 'रोकें', sure: 'पक्का? रोकें',
   stopped: '{name}: रोक दिया गया।', notStopped: '{name}: रोका नहीं जा सका।', idle: 'बैकग्राउंड में कुछ नहीं चल रहा।',
+  waitedOn: 'जिन कमांड का Claude इंतज़ार करता है, वे भी 4 सेकंड बाद दिखती हैं।',
+  waitedOff: 'सिर्फ़ बैकग्राउंड की कमांड दिखती हैं।', waited: 'Claude जिन कमांड का इंतज़ार करता है',
 }
 
 const id: Words = {
@@ -381,6 +407,8 @@ const id: Words = {
   read: 'persen dibaca dari keluarannya', still: 'tidak ada yang baru selama {time}', cost: '≈${usd} dengan harga API (perkiraan)',
   stop: 'Hentikan', sure: 'Yakin? Hentikan',
   stopped: '{name}: dihentikan.', notStopped: '{name}: tidak bisa dihentikan.', idle: 'Tidak ada yang berjalan di latar belakang.',
+  waitedOn: 'Perintah yang ditunggu Claude juga ditampilkan, setelah 4 detik.',
+  waitedOff: 'Hanya perintah latar belakang yang ditampilkan.', waited: 'Perintah yang ditunggu Claude',
 }
 
 const vi: Words = {
@@ -408,6 +436,8 @@ const vi: Words = {
   read: 'phần trăm đọc từ đầu ra của lệnh', still: 'không có gì mới trong {time}', cost: '≈${usd} theo giá API (ước tính)',
   stop: 'Dừng', sure: 'Chắc chứ? Dừng',
   stopped: '{name}: đã dừng.', notStopped: '{name}: không dừng được.', idle: 'Không có gì chạy nền.',
+  waitedOn: 'Các lệnh mà Claude đang chờ cũng hiển thị, sau 4 giây.',
+  waitedOff: 'Chỉ hiển thị các lệnh chạy nền.', waited: 'Lệnh mà Claude đang chờ',
 }
 
 const th: Words = {
@@ -435,6 +465,8 @@ const th: Words = {
   read: 'เปอร์เซ็นต์อ่านจากเอาต์พุตของคำสั่ง', still: 'ไม่มีอะไรใหม่มา {time}', cost: '≈${usd} ตามราคา API (ประมาณ)',
   stop: 'หยุด', sure: 'แน่ใจไหม? หยุด',
   stopped: '{name}: หยุดแล้ว', notStopped: '{name}: หยุดไม่ได้', idle: 'ไม่มีงานเบื้องหลัง',
+  waitedOn: 'แสดงคำสั่งที่ Claude รออยู่ด้วย หลังผ่านไป 4 วินาที',
+  waitedOff: 'แสดงเฉพาะคำสั่งเบื้องหลัง', waited: 'คำสั่งที่ Claude รออยู่',
 }
 
 const zh: Words = {
@@ -462,6 +494,8 @@ const zh: Words = {
   read: '百分比读取自其输出', still: '已有 {time}没有新进展', cost: '≈${usd}，按 API 价格（估计）',
   stop: '停止', sure: '确定？停止',
   stopped: '{name}：已停止。', notStopped: '{name}：无法停止。', idle: '后台没有任务在运行。',
+  waitedOn: 'Claude 正在等待的命令也会在 4 秒后显示。',
+  waitedOff: '只显示后台命令。', waited: 'Claude 等待的命令',
 }
 
 const zhTW: Words = {
@@ -489,6 +523,8 @@ const zhTW: Words = {
   read: '百分比讀取自其輸出', still: '已有 {time}沒有新進展', cost: '≈${usd}，按 API 價格（估計）',
   stop: '停止', sure: '確定？停止',
   stopped: '{name}：已停止。', notStopped: '{name}：無法停止。', idle: '背景沒有工作在執行。',
+  waitedOn: 'Claude 正在等待的指令也會在 4 秒後顯示。',
+  waitedOff: '只顯示背景指令。', waited: 'Claude 等待的指令',
 }
 
 const ja: Words = {
@@ -516,6 +552,8 @@ const ja: Words = {
   read: '割合は出力から読み取り', still: '{time}変化なし', cost: '≈${usd}（API価格での推定）',
   stop: '停止', sure: '本当に停止？',
   stopped: '{name}：停止しました。', notStopped: '{name}：停止できませんでした。', idle: 'バックグラウンドで実行中のものはありません。',
+  waitedOn: 'Claude が待っているコマンドも4秒後に表示します。',
+  waitedOff: 'バックグラウンドのコマンドだけを表示します。', waited: 'Claude が待つコマンド',
 }
 
 const ko: Words = {
@@ -543,6 +581,8 @@ const ko: Words = {
   read: '출력에서 읽은 비율', still: '{time} 동안 변화 없음', cost: '≈${usd}, API 가격 기준(추정)',
   stop: '중지', sure: '정말 중지할까요?',
   stopped: '{name}: 중지했습니다.', notStopped: '{name}: 중지하지 못했습니다.', idle: '백그라운드에서 실행 중인 작업이 없습니다.',
+  waitedOn: 'Claude가 기다리는 명령도 4초 뒤에 표시합니다.',
+  waitedOff: '백그라운드 명령만 표시합니다.', waited: 'Claude가 기다리는 명령',
 }
 
 const sv: Words = {
@@ -570,6 +610,8 @@ const sv: Words = {
   read: 'procenten läst ur dess utdata', still: 'inget nytt på {time}', cost: '≈${usd} till API-priser (uppskattning)',
   stop: 'Stoppa', sure: 'Säker? Stoppa',
   stopped: '{name}: stoppad.', notStopped: '{name}: gick inte att stoppa.', idle: 'Inget körs i bakgrunden.',
+  waitedOn: 'Även kommandon som Claude väntar på visas, efter 4 sekunder.',
+  waitedOff: 'Bara kommandon i bakgrunden visas.', waited: 'Kommandon som Claude väntar på',
 }
 
 const cs: Words = {
@@ -597,6 +639,8 @@ const cs: Words = {
   read: 'procenta přečtena z výstupu', still: 'nic nového už {time}', cost: '≈${usd} v cenách API (odhad)',
   stop: 'Zastavit', sure: 'Opravdu? Zastavit',
   stopped: '{name}: zastaveno.', notStopped: '{name}: nepodařilo se zastavit.', idle: 'Na pozadí nic neběží.',
+  waitedOn: 'Po 4 sekundách jsou vidět i příkazy, na které Claude čeká.',
+  waitedOff: 'Vidět jsou jen příkazy na pozadí.', waited: 'Příkazy, na které Claude čeká',
 }
 
 const ro: Words = {
@@ -624,6 +668,8 @@ const ro: Words = {
   read: 'procentul citit din ceea ce scrie', still: 'nimic nou de {time}', cost: '≈${usd} la prețuri API (estimare)',
   stop: 'Oprește', sure: 'Sigur? Oprește',
   stopped: '{name}: oprit.', notStopped: '{name}: nu a putut fi oprit.', idle: 'Nu rulează nimic în fundal.',
+  waitedOn: 'Se văd și comenzile pe care Claude le așteaptă, după 4 secunde.',
+  waitedOff: 'Se văd doar comenzile din fundal.', waited: 'Comenzi pe care Claude le așteaptă',
 }
 
 const el: Words = {
@@ -651,6 +697,8 @@ const el: Words = {
   read: 'ποσοστό από την έξοδο του προγράμματος', still: 'τίποτα νέο εδώ και {time}', cost: '≈${usd} σε τιμές API (εκτίμηση)',
   stop: 'Διακοπή', sure: 'Σίγουρα; Διακοπή',
   stopped: '{name}: σταμάτησε.', notStopped: '{name}: δεν ήταν δυνατή η διακοπή.', idle: 'Δεν τρέχει τίποτα στο παρασκήνιο.',
+  waitedOn: 'Εμφανίζονται και οι εντολές που περιμένει το Claude, μετά από 4 δευτερόλεπτα.',
+  waitedOff: 'Εμφανίζονται μόνο οι εντολές στο παρασκήνιο.', waited: 'Εντολές που περιμένει το Claude',
 }
 
 export const LANGUAGES = {

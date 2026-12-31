@@ -27,6 +27,7 @@ end shows a breathing dot and a passing light.
 |---|---|
 | **Workflow** (the Workflow tool) | Fill and percent from the phases passed and the agents done in the current phase, plus an estimated time left |
 | **Background shell command** | The **real percent** when the program prints one; an exact countdown when the command states its wait (`sleep 90`, `Start-Sleep -Seconds 90`, `timeout /t 90`); otherwise an estimate (`~`) from earlier runs of the same command; the first time, the time running |
+| **Command Claude waits for** | The same, once it lasts 4 seconds, Code Mode's commands too |
 | **Background agent** | A breathing dot and a passing light, and the time running |
 | **Plan limits** (5 hours, week) | How much is used, and the time to the reset |
 
@@ -67,6 +68,16 @@ percent is that of the part running now.
 A pill turns amber with a `⚠` when a command that was counting prints nothing for two minutes, when
 one is well over its usual time and silent, or when an agent has no news for five. A server that is
 just quiet is left alone.
+
+## Commands Claude waits for, and Code Mode
+
+A command Claude waits for gets a pill once it lasts 4 seconds: most end sooner, and would only
+flicker. Those that Code Mode's scripts run count too. There is no Stop on them, since Claude is
+waiting: press Esc. `/pills commands off` keeps only the work in the background, and
+`/pills commands on` brings them back. A subagent's own commands are left to its pill.
+
+When two commands start at the same moment and nothing tells whose output is whose, their pills
+show the time and no percent.
 
 ## Stop it, and what it cost
 
@@ -185,7 +196,8 @@ command can hold a password or a key. Versions up to 0.6.0 kept the text: 0.7.0 
 entries the first time it starts. It also keeps
 the last limits it read (the percent, the reset time and when it read them) and what you picked
 with `/pills`. To find a command's percent it reads the output file
-Claude Code writes for it, on your computer, and keeps none of its text. To know your language it reads the `language` setting of Claude Code and the
+Claude Code writes for it, on your computer, in this session's folder under the temporary one (found
+with `TMPDIR`, `TEMP` and `TMP`), and keeps none of its text. To know your language it reads the `language` setting of Claude Code and the
 variables `LC_ALL`, `LC_MESSAGES` and `LANG`, and nothing else of your settings.
 
 ## Develop

@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 import { sha256 } from './hash'
 import { NO_LIMITS, firstToRunOut, rememberedLimits, runsOutAt, takeLimits, until, weekRunsOutAt } from './limits'
-import { besideRows, clock, endedTasks, historyKey, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
+import { besideRows, clock, commandName, endedTasks, historyKey, matchOutputs, modelName, outputFileOf, reconcile, sleepMs, textBar, textWidth, workflowProgress } from './register'
 import { LANGUAGES, languageOf } from './lang'
 import { duration, readProgress } from './progress'
 import { cells, clip } from './text'
@@ -23,6 +23,7 @@ function harness(
   /** What the commands printed, by the name of their file. */
   const files = new Map<string, string>()
   const stopped: string[] = []
+  const ends = new Map<string, (answer: unknown) => void>()
   const fileName = (path: string) => path.replace(/^.*[\\/]/, '')
   let n = 0
 
@@ -46,7 +47,31 @@ function harness(
   on('env.get', (_$, e) => ({ value: e.name === 'LC_ALL' ? locale : undefined }))
   on('settings.read', () => ({ value: settings }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('session.id', () => ({ value: 's1' }))
+  // The commands' outputs are in /tmp/claude/p/s1/tasks.
+  on('fs.list', (_$, e) => {
+    const entry = (name: string, kind: 'file' | 'dir') => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })
+    const inside: Record<string, unknown[]> = {
+      '/tmp': [entry('other', 'dir'), entry('claude', 'dir')],
+      '/tmp/claude': [entry('p', 'dir')],
+      '/tmp/claude/p/s1/tasks': [...files.keys()].map(name => entry(name, 'file')),
+    }
+
+    return { value: (inside[e.path] ?? []) as never }
+  })
+  // A command Claude waits for ends when the test says so.
+  on('tool.run', { tool: ['Bash', 'PowerShell'] }, (_$, e) => {
+    if (e.run_in_background !== true) return new Promise(done => ends.set(String(e.tool_use_id), done as never))
+
+    n += 1
+
+    return {
+      result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${n}`, backgroundOutputPath: `/tmp/tasks/b${n}.output` } as never,
+    }
+  })
   on('fs.stat', (_$, e) => {
+    if (e.path === '/tmp/claude/p/s1/tasks') return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } as never }
+
     const text = files.get(fileName(e.path))
 
     if (text === undefined) throw new Error('ENOENT')
@@ -67,13 +92,10 @@ function harness(
 
     return { result: { message: 'stopped', task_id: String(e.task_id), task_type: 'local_bash' } as never }
   })
-  on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => ({
-    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `b${++n}`, backgroundOutputPath: `/tmp/tasks/b${n}.output` } as never,
-  }))
 
   const clk = mock.clock(on, { now: 1_000_000 })
 
-  return { clock: clk, files, last: () => lines[lines.length - 1], lines, stopped, store }
+  return { clock: clk, ends, files, last: () => lines[lines.length - 1], lines, stopped, store }
 }
 
 /** What the desktop band drew: each picture's words and its SVG. */
@@ -372,7 +394,7 @@ test('/pills below moves the row under the message box, /pills above brings it b
   const told = await $.command.run({ command: 'pills', args: '', ...RUN })
 
   expect(told.text).toBe(
-    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nStop: /pills stop\nLanguage: /pills lang auto | it | es | fr | de | …',
+    'The background pills show above the message box.\nWhere they show: /pills above | below | right\nPlan limits: /pills limits on | off | auto\nCommands Claude waits for: /pills commands on | off\nStop: /pills stop\nLanguage: /pills lang auto | it | es | fr | de | …',
   )
   await h.clock.advance(1000)
   expect(h.last()).toBe(undefined)
@@ -1252,4 +1274,142 @@ test('models by the name people use', () => {
   expect([modelName('claude-haiku-5-5-20261001'), modelName('claude-opus-5-6'), modelName('claude-fable-5'), modelName('gpt-x')]).toEqual([
     'haiku 5.5', 'opus 5.6', 'fable 5', 'gpt-x',
   ])
+})
+
+// ---------------------------------------------------------------- 0.11.0
+
+const OK = { result: { stdout: '', stderr: '', interrupted: false } }
+
+/** A command Claude waits for: started, and left running until `h.ends` is told. */
+function waitedFor($: { tool: { run: (e: never) => Promise<unknown> } }, id: string, command: string, more: Record<string, unknown> = {}) {
+  return $.tool.run({ tool: 'Bash', command, tool_use_id: id, ...more } as never)
+}
+
+test('a command Claude waits for has a pill after four seconds, with its own percent', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+  const run = waitedFor($, 't1', "cd 'C:\\w' && ninja")
+
+  await h.clock.advance(1000)
+  h.files.set('babc.output', '[10/100] Building a.o\n')
+  await h.clock.advance(2000)
+  expect(await alts()).toEqual([])
+
+  await h.clock.advance(2000)
+  expect((await alts())[0]).toMatch(/^ninja · 10% · /)
+  // Claude waits for it: no task to stop.
+  expect(await ui.find({ type: 'Button', text: 'Stop' })).toBeUndefined()
+
+  h.files.set('babc.output', '[10/100] Building a.o\n[40/100] Building b.o\n')
+  await h.clock.advance(10_000)
+  h.files.set('babc.output', '[10/100] Building a.o\n[40/100] Building b.o\n[50/100] Building c.o\n')
+  await h.clock.advance(1000)
+  expect((await alts())[0]).toMatch(/^ninja · 50% · ~0:/)
+
+  h.ends.get('t1')?.(OK)
+  await run
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['ninja · done'])
+  await h.clock.advance(3000)
+  expect(await alts()).toEqual([])
+  // Its time is kept for the next run.
+  expect(Object.keys(h.store.get('durations') as object)).toEqual([historyKey('cmd', "cd 'C:\\w' && ninja")])
+  await ui.unmount()
+})
+
+test('a short command leaves no pill, no mark and no time', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const run = waitedFor($, 't1', 'ls')
+
+  await h.clock.advance(2000)
+  h.ends.get('t1')?.(OK)
+  await run
+  await h.clock.advance(1000)
+  expect(await pictures(ui)).toEqual([])
+  expect(h.store.get('durations')).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a waited command that fails is red; one the person stops just goes', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const alts = async () => (await pictures(ui)).map(x => x.alt)
+  const fails = waitedFor($, 't1', 'npm test')
+
+  await h.clock.advance(5000)
+  h.ends.get('t1')?.({ isError: true, result: 'Exit code 2', text: 'Exit code 2\nboom' })
+  await fails
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual(['npm test · failed'])
+  await h.clock.advance(31_000)
+
+  const stopped = waitedFor($, 't2', 'npm test')
+
+  await h.clock.advance(5000)
+  h.ends.get('t2')?.({ result: { stdout: '', stderr: '', interrupted: true } })
+  await stopped
+  await h.clock.advance(1000)
+  expect(await alts()).toEqual([])
+  await ui.unmount()
+})
+
+test('a subagent’s own commands are left to its pill, and /pills commands off hides them all', async ($, on) => {
+  const h = harness(on)
+
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const own = waitedFor($, 't1', 'npm test')
+
+  await h.clock.advance(5000)
+  expect((await pictures(ui)).length).toBe(1)
+
+  const told = await $.command.run({ command: 'pills', args: 'commands off', ...RUN })
+
+  expect(told.text).toBe('Only commands in the background show.\n/pills commands on | off')
+  expect(h.store.get('commands')).toBe('off')
+  await h.clock.advance(1000)
+  expect(await pictures(ui)).toEqual([])
+
+  const next = waitedFor($, 't2', 'npm test')
+
+  await h.clock.advance(5000)
+  expect(await pictures(ui)).toEqual([])
+  h.ends.get('t1')?.(OK)
+  h.ends.get('t2')?.(OK)
+  await own
+  await next
+  await ui.unmount()
+})
+
+test('each waited command gets its own output, or none when two could be it', () => {
+  const a = { id: 'a', startedAt: 1 }
+  const b = { id: 'b', startedAt: 2 }
+  const before = new Map([
+    ['a', new Set<string>()],
+    ['b', new Set(['ba.output'])],
+  ])
+  const both = new Set(['ba.output', 'bb.output'])
+
+  expect([...matchOutputs([a, b], before, both, new Set())]).toEqual([['b', 'bb.output'], ['a', 'ba.output']])
+  // Another's file is there too: nobody can tell.
+  expect([...matchOutputs([a], before, both, new Set())]).toEqual([])
+  expect([...matchOutputs([a], before, both, new Set(['bb.output']))]).toEqual([['a', 'ba.output']])
+})
+
+test('a command is named by what it does, not by where', () => {
+  expect([
+    commandName('cd "C:\\My work" && npm test'), commandName("cd '/w' ; npm test"), commandName('cd /w && cd x'), commandName('cd /w'), commandName('cdk deploy && x'),
+  ]).toEqual(['npm test', 'npm test', 'cd x', 'cd /w', 'cdk deploy && x'])
 })
