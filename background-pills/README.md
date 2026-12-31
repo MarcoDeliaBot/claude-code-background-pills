@@ -14,6 +14,9 @@ it runs.
   more), the pill shows that one.
 - Commands Claude waits for have a pill too once they last 4 seconds, Code Mode's included
   (`/pills commands off` hides them).
+- Claude's own task list is a pill while it works (`3/7`), and an agent's fills the agent's pill.
+- A notification when background work fails (`/pills notify on | all | off`), and a pill for the
+  context window from 80% full.
 - `⚠` when work stands still. **Stop** in the detail, or `/pills stop`. Model and cost of each agent.
 - Work with no known end shows a breathing dot, a passing light and the time running.
 - Pointing at a pill shows its detail on the same row.

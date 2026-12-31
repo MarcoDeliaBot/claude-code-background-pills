@@ -27,6 +27,7 @@
 // - classic.Stop's background_tasks, the session's own list of what is in flight;
 // - the output file Claude Code names for each background command, for its percent;
 // - $.agent.list() for every other running agent, read every second;
+// - TodoWrite / TaskCreate / TaskUpdate calls for Claude's and the agents' own task lists;
 // - $.session.usage() and session.measure for the limits: no network of its own.
 // How long finished commands and workflows took is kept across sessions in
 // $.store under a fingerprint of the command, never its words, so the next run
@@ -49,7 +50,10 @@ import type {
   GoneTask,
   Limits,
   LimitsMode,
+  NotifyMode,
   Place,
+  Plan,
+  PlanItem,
   ShellProgress,
   Work,
   Live,
@@ -70,6 +74,10 @@ const place = atom({ plugin: 'background-pills', key: 'place' } as const, 'above
 const limits = atom({ plugin: 'background-pills', key: 'limits' } as const, NO_LIMITS)
 const asking = atom({ plugin: 'background-pills', key: 'asking' } as const, { key: '', at: 0 })
 const waited = atom({ plugin: 'background-pills', key: 'waited' } as const, true)
+const plans = atom({ plugin: 'background-pills', key: 'plans' } as const, [] as Plan[])
+const isTurn = atom({ plugin: 'background-pills', key: 'isTurn' } as const, false)
+const context = atom({ plugin: 'background-pills', key: 'context' } as const, 0)
+const notifyMode = atom({ plugin: 'background-pills', key: 'notifyMode' } as const, 'on' as NotifyMode)
 const limitsMode = atom({ plugin: 'background-pills', key: 'limitsMode' } as const, 'auto' as LimitsMode)
 
 const TICK_MS = 1000
@@ -89,6 +97,9 @@ const PLACE_KEY = 'position'
 const LIMITS_KEY = 'limits'
 const LANGUAGE_KEY = 'language'
 const WAITED_KEY = 'commands'
+const NOTIFY_KEY = 'notify'
+/** Work that ended well is worth a notification from this long on. */
+const LONG_MS = 60_000
 const READING_KEY = 'reading'
 /** The status line waits this long for the row before it speaks. */
 const STATUS_GRACE_MS = 2500
@@ -322,7 +333,7 @@ function workflowLeft(w: TrackedWorkflow, p: WorkflowProgress, now: number): num
 
 export type Pill = {
   key: string
-  kind: 'workflow' | 'command' | 'agent' | 'other' | 'done' | 'failed' | 'limit'
+  kind: 'workflow' | 'command' | 'agent' | 'plan' | 'other' | 'done' | 'failed' | 'limit'
   /** When the work started: pills keep that order, so they never jump. */
   start: number
   name: string
@@ -501,7 +512,93 @@ function shellPill(s: TrackedShell, now: number): Pill {
   }
 }
 
-function agentPill(a: LiveAgent, now: number): Pill {
+/** Where a task list is: the share done, and the item at hand. */
+export function planStep(plan: Plan | undefined): { fraction: number; done: number; total: number; name: string } | undefined {
+  const items = plan?.items ?? []
+
+  // One item is no plan.
+  if (items.length < 2) return undefined
+
+  const done = items.filter(x => x.status === 'completed').length
+  const now = items.find(x => x.status === 'in_progress') ?? items.find(x => x.status === 'pending') ?? items[items.length - 1]
+
+  return { fraction: done / items.length, done, total: items.length, name: now?.name ?? '' }
+}
+
+/** A task list after one call of the tools that keep it. */
+export function takePlan(all: readonly Plan[], owner: string, tool: string, input: unknown, result: unknown, now: number): Plan[] {
+  const e = input as { todos?: unknown; subject?: unknown; activeForm?: unknown; taskId?: unknown; status?: unknown }
+  const isStatus = (x: unknown): x is PlanItem['status'] => x === 'pending' || x === 'in_progress' || x === 'completed'
+  const put = (items: PlanItem[]): Plan[] => {
+    const was = all.find(p => p.owner === owner)
+    const rest = all.filter(p => p.owner !== owner)
+
+    return items.length === 0 ? rest : [...rest, { owner, startedAt: was?.startedAt ?? now, items }]
+  }
+
+  if (tool === 'TodoWrite') {
+    const todos = Array.isArray(e.todos) ? (e.todos as Array<{ content?: unknown; status?: unknown } | null>) : []
+
+    return put(
+      todos.flatMap((x, i) =>
+        typeof x?.content === 'string' && isStatus(x.status) ? [{ id: String(i), name: x.content, status: x.status }] : [],
+      ),
+    )
+  }
+
+  if (tool === 'TaskCreate') {
+    const id = (result as { task?: { id?: unknown } } | undefined)?.task?.id
+
+    if (id === undefined || typeof e.subject !== 'string') return [...all]
+
+    const had = all.find(p => p.owner === owner)?.items ?? []
+    // The list before was all done: this one starts another.
+    const kept = had.every(x => x.status === 'completed') ? [] : had
+
+    return put([...kept.filter(x => x.id !== String(id)), { id: String(id), name: e.subject, status: 'pending' }])
+  }
+
+  // An update names its task wherever it was made.
+  return all
+    .map(p => ({
+      ...p,
+      items: p.items.flatMap(x => {
+        if (x.id !== String(e.taskId)) return [x]
+        if (e.status === 'deleted') return []
+
+        return [
+          {
+            ...x,
+            ...(typeof e.subject === 'string' ? { name: e.subject } : {}),
+            ...(isStatus(e.status) ? { status: e.status } : {}),
+          },
+        ]
+      }),
+    }))
+    .filter(p => p.items.length > 0)
+}
+
+/** Claude's own task list: how much of it is done, and what is at hand. */
+function planPill(plan: Plan | undefined): Pill | undefined {
+  const step = planStep(plan)
+
+  if (plan === undefined || step === undefined || step.done === step.total) return undefined
+
+  return {
+    key: 'plan',
+    kind: 'plan',
+    start: plan.startedAt,
+    name: clip(step.name, NAME_MAX),
+    fraction: step.fraction,
+    percent: `${Math.floor(step.fraction * 100)}%`,
+    time: `${step.done}/${step.total}`,
+    isCountdown: false,
+    detail: say('phaseOf', { n: Math.min(step.done + 1, step.total), total: step.total, name: clip(step.name, 100) }),
+  }
+}
+
+function agentPill(a: LiveAgent, now: number, plan?: Plan): Pill {
+  const step = planStep(plan)
   const lines = a.label.split('\n').map(x => x.trim()).filter(x => x !== '')
   const latest = lines[lines.length - 1]
   const doing = latest !== undefined && latest !== a.description ? clip(latest, 100) : undefined
@@ -517,7 +614,12 @@ function agentPill(a: LiveAgent, now: number): Pill {
     isCountdown: false,
     taskId: a.id,
     ...(isStill ? { tone: 'warn' as const } : {}),
+    // The share of its own task list, when it keeps one.
+    ...(step === undefined ? {} : { fraction: Math.min(0.99, step.fraction), percent: `${Math.floor(Math.min(0.99, step.fraction) * 100)}%` }),
     detail: [
+      step === undefined
+        ? undefined
+        : say('phaseOf', { n: Math.min(step.done + 1, step.total), total: step.total, name: clip(step.name, 60) }),
       doing,
       isStill ? say('still', { time: clock(quiet) }) : undefined,
       a.model === undefined ? undefined : modelName(a.model),
@@ -555,10 +657,12 @@ function isFresh(f: FinishedPill, now: number): boolean {
  * Every pill, in the order the work started; empty when nothing runs. Other
  * background tasks (monitors, live updates) wait rather than work: no pill.
  */
-export function buildPills(l: Work, lv: Live, now: number): Pill[] {
+export function buildPills(l: Work, lv: Live, now: number, tasks: readonly Plan[] = [], isAtWork = false): Pill[] {
+  const own = isAtWork ? planPill(tasks.find(p => p.owner === '')) : undefined
   const pills = [
+    ...(own === undefined ? [] : [own]),
     ...l.workflows.map(w => workflowPill(w, now, lv.workflowUsd?.[w.runId])),
-    ...lv.agents.map(a => agentPill(a, now)),
+    ...lv.agents.map(a => agentPill(a, now, tasks.find(p => p.owner === a.id))),
     ...l.shells.filter(s => isShown(s, now)).map(s => shellPill(s, now)),
     ...(l.finished ?? []).filter(f => isFresh(f, now)).map(donePill),
   ]
@@ -604,6 +708,28 @@ export function limitPills(l: Limits, mode: LimitsMode, isBusy: boolean, now: nu
         tone: w.percentUsed >= ALERT_AT ? ('alert' as const) : w.percentUsed >= WARN_AT ? ('warn' as const) : ('calm' as const),
       }
     })
+}
+
+/** The context window, once it is nearly full: Claude will soon have to sum up the conversation. */
+export function contextPill(percentUsed: number, mode: LimitsMode): Pill[] {
+  if (mode === 'off' || percentUsed < WARN_AT) return []
+
+  const percent = `${Math.floor(percentUsed)}%`
+
+  return [
+    {
+      key: 'l-context',
+      kind: 'limit',
+      start: 0,
+      name: say('context'),
+      fraction: Math.min(1, percentUsed / 100),
+      percent,
+      time: '',
+      isCountdown: false,
+      detail: say('used', { name: say('context'), percent }),
+      tone: percentUsed >= ALERT_AT ? 'alert' : 'warn',
+    },
+  ]
 }
 
 /** Says, in the detail of work that ends after a limit does, that the limit comes first. */
@@ -1307,6 +1433,25 @@ async function readOutputs($: Dollar): Promise<void> {
   }))
 }
 
+/** A native notification of what ended, for a person looking elsewhere. */
+async function tell($: Dollar, ended: readonly FinishedPill[]): Promise<void> {
+  const mode = await read($, notifyMode)
+
+  if (mode === 'off') return
+
+  for (const f of ended) {
+    const isFailed = f.isFailed === true
+
+    if (!isFailed && (mode !== 'all' || f.at - f.start < LONG_MS)) continue
+
+    const how = isFailed ? [say('failed'), ...(f.exitCode === undefined ? [] : [say('exit', { n: f.exitCode })])] : [say('done')]
+
+    await $.ui
+      .notify(`${isFailed ? '✗' : '✓'} ${f.name} · ${[...how, clock(f.at - f.start)].join(' · ')}`, { title: 'Background Pills', key: f.key })
+      .catch(() => undefined)
+  }
+}
+
 /** Stops a piece of work the way Claude would. */
 async function stopTask($: Dollar, taskId: string): Promise<boolean> {
   try {
@@ -1425,11 +1570,23 @@ async function refresh($: Dollar): Promise<void> {
     }))
   }
 
+  if (justDone.length > 0) await tell($, justDone)
+
+  const tasks = await read($, plans)
+  const isAtWork = await read($, isTurn)
+
+  // An agent's list goes with it.
+  if (tasks.some(p => p.owner !== '' && !running.has(p.owner))) {
+    await update($, plans, all => all.filter(p => p.owner === '' || running.has(p.owner)))
+  }
+
   const isBusy =
-    l.workflows.length + l.shells.filter(s => isShown(s, now)).length + agents.length + finished.length + justDone.length > 0
+    l.workflows.length + l.shells.filter(s => isShown(s, now)).length + agents.length + finished.length + justDone.length > 0 ||
+    (isAtWork && planPill(tasks.find(p => p.owner === '')) !== undefined)
 
   const plan = await read($, limits)
-  const shownLimits = limitPills(plan, await read($, limitsMode), isBusy, now)
+  const mode = await read($, limitsMode)
+  const shownLimits = [...limitPills(plan, mode, isBusy, now), ...contextPill(await read($, context), mode)]
   const said = shownLimits.map(p => `${pillAlt(p)} ${p.detail} ${p.tone ?? ''}`).join('|')
   const isShowing = isBusy || shownLimits.length > 0
 
@@ -1452,7 +1609,7 @@ async function refresh($: Dollar): Promise<void> {
   const isInText = where === 'below' || (!isDrawn && now - busySince >= STATUS_GRACE_MS)
   const text =
     isShowing && isInText
-      ? statusText(buildPills(l, { now, agents, workflowUsd }, now), now, shownLimits)
+      ? statusText(buildPills(l, { now, agents, workflowUsd }, now, tasks, isAtWork), now, shownLimits)
       : undefined
 
   if (!hasShownStatus || text !== shownStatus) {
@@ -1579,7 +1736,7 @@ async function registerCommand($: Dollar): Promise<void> {
   await $.command.register({
     name: 'pills',
     description: say('about'),
-    argumentHint: '[above | below | right | limits on|off|auto | commands on|off | stop | lang <code>|auto]',
+    argumentHint: '[above | below | right | limits on|off|auto | commands on|off | notify on|all|off | stop | lang <code>|auto]',
   })
 }
 
@@ -1602,12 +1759,12 @@ async function row($: Dollar): Promise<{ now: number; pills: Pill[]; limitsShown
   const plan = await read($, limits)
   const mode = await read($, limitsMode)
   const now = lv.now > 0 ? lv.now : await $.clock.now()
-  const pills = buildPills(l, lv, now)
+  const pills = buildPills(l, lv, now, await read($, plans), await read($, isTurn))
 
   return {
     now,
     pills: mode === 'off' ? pills : withLimitWarning(pills, plan, now),
-    limitsShown: limitPills(plan, mode, pills.length > 0, now),
+    limitsShown: [...limitPills(plan, mode, pills.length > 0, now), ...contextPill(await read($, context), mode)],
   }
 }
 
@@ -1632,7 +1789,9 @@ export const register: Register = on => {
     }
 
     try {
-      const { rateLimits } = await $.session.usage()
+      const { rateLimits, context: filled } = await $.session.usage()
+
+      await update($, context, () => filled?.percent ?? 0)
 
       if (rateLimits.length > 0) await readLimits($, rateLimits)
       else {
@@ -1653,6 +1812,10 @@ export const register: Register = on => {
 
       await update($, waited, () => commands !== 'off')
 
+      const told = await $.store.get(NOTIFY_KEY)
+
+      await update($, notifyMode, () => (told === 'all' || told === 'off' ? told : 'on'))
+
       const kept = await $.store.get(PLACE_KEY)
 
       await update($, place, () => (kept === 'below' || kept === 'right' ? kept : 'above'))
@@ -1671,6 +1834,7 @@ export const register: Register = on => {
   // The limits moved: Claude Code says so after a response.
   on('session.measure', async ($, e, next) => {
     try {
+      await update($, context, () => e.context?.percent ?? 0)
       await readLimits($, e.rateLimits)
       soon($)
     } catch {
@@ -1844,6 +2008,21 @@ export const register: Register = on => {
       return answer(`${say(picked ?? (await read($, limitsMode)))}\n/pills limits on | off | auto`)
     }
 
+    const told = /^notify(?:\s+(on|all|off))?$/.exec(word)
+
+    if (told !== null) {
+      const picked = told[1] as NotifyMode | undefined
+
+      if (picked !== undefined) {
+        await update($, notifyMode, () => picked)
+        await $.store.set(NOTIFY_KEY, picked).catch(() => undefined)
+      }
+
+      const says = { on: 'notifyOn', all: 'notifyAll', off: 'notifyOff' } as const
+
+      return answer(`${say(says[picked ?? (await read($, notifyMode))])}\n/pills notify on | all | off`)
+    }
+
     const commands = /^commands(?:\s+(on|off))?$/.exec(word)
 
     if (commands !== null) {
@@ -1897,7 +2076,9 @@ export const register: Register = on => {
       return answer(`${say('language')} ${say('kept')}`)
     }
 
-    const spent = await $.session.usage().then(u => u.cost?.usd, () => undefined)
+    const usage = await $.session.usage().catch(() => undefined)
+    const spent = usage?.cost?.usd
+    const filled = usage?.context?.percent
 
     return answer(
       [
@@ -1905,8 +2086,10 @@ export const register: Register = on => {
         `${say('place')}: /pills above | below | right`,
         `${say('limits')}: /pills limits on | off | auto`,
         `${say('waited')}: /pills commands on | off`,
+        `${say('notify')}: /pills notify on | all | off`,
         `${say('stop')}: /pills stop`,
         `${say('languages')}: /pills lang auto | it | es | fr | de | …`,
+        ...(filled === undefined ? [] : [say('used', { name: say('context'), percent: `${Math.floor(filled)}%` })]),
         ...(spent === undefined ? [] : [say('cost', { usd: dollars(spent) })]),
       ].join('\n'),
     )
@@ -2006,6 +2189,9 @@ export const register: Register = on => {
   // An agent's run ends: a workflow's agent is done.
   on('turn.complete', async ($, e, next) => {
     const agentId = e.agentId
+
+    // An interrupted turn too: Claude is no longer at its list.
+    if (agentId === undefined) await update($, isTurn, () => false).catch(() => undefined)
 
     try {
       if (agentId !== undefined) {
@@ -2107,6 +2293,26 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
+  // Claude, or an agent, keeps its task list: how much of it is done.
+  on('tool.call', { tool: ['TodoWrite', 'TaskCreate', 'TaskUpdate'] }, async ($, e, next) => {
+    const ran = await next(e)
+
+    try {
+      if (ran.deny === undefined && ran.isError !== true) {
+        const now = await $.clock.now()
+        const owner = e.agentId ?? ''
+
+        await update($, plans, all => takePlan(all, owner, e.tool, e, ran.result, now))
+        if (owner === '') await update($, isTurn, () => true)
+        soon($)
+      }
+    } catch {
+      // The next change of the list says it again.
+    }
+
+    return ran
+  }).catch(($, e, next) => next(e))
+
   // Claude stops a background task: it goes, with no ✓.
   on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
     const ran = await next(e)
@@ -2128,6 +2334,8 @@ export const register: Register = on => {
   // A background task's end reaches the session: its pill turns green if it
   // ended well, red if it failed, then goes; how long it took is kept for the next run.
   on('prompt.submit', async ($, e, next) => {
+    await update($, isTurn, () => true).catch(() => undefined)
+
     try {
       if (e.origin?.kind === 'task-notification') {
         const ended = endedTasks(e.text)
@@ -2169,6 +2377,7 @@ export const register: Register = on => {
 
           await update($, work, t2 => withFinished(dropTasks(t2, new Set(ended.map(x => x.id))), done, now))
           soon($)
+          await tell($, done)
 
           if (durations.length > 0) await saveDurations($, durations).catch(() => undefined)
         }
@@ -2182,6 +2391,8 @@ export const register: Register = on => {
 
   // At each turn's end the session lists what is still in flight.
   on('classic.Stop', async ($, e, next) => {
+    await update($, isTurn, () => false).catch(() => undefined)
+
     try {
       const listed = e.background_tasks
 

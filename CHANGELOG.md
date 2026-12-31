@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- Claude's own task list is a pill while it works: the share done, `3/7`, and the task at hand.
+- An agent that keeps a task list fills its pill with it, and its detail names the step. Nothing is
+  added to what Claude or its agents are told.
+- A native notification when work in the background fails. `/pills notify all` also tells of work
+  that ends well after a minute or more, `/pills notify off` of none.
+- The context window has a pill once it is 80% full, and `/pills` says how full it is at any time.
+
 ## 0.11.0
 
 - Commands Claude waits for have a pill too, once they last 4 seconds, with the real percent and

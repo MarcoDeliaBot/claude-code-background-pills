@@ -28,7 +28,9 @@ end shows a breathing dot and a passing light.
 | **Workflow** (the Workflow tool) | Fill and percent from the phases passed and the agents done in the current phase, plus an estimated time left |
 | **Background shell command** | The **real percent** when the program prints one; an exact countdown when the command states its wait (`sleep 90`, `Start-Sleep -Seconds 90`, `timeout /t 90`); otherwise an estimate (`~`) from earlier runs of the same command; the first time, the time running |
 | **Command Claude waits for** | The same, once it lasts 4 seconds, Code Mode's commands too |
-| **Background agent** | A breathing dot and a passing light, and the time running |
+| **Background agent** | The share of its own task list when it keeps one, otherwise a breathing dot and a passing light; the time running |
+| **Claude's task list** | The share done, `3/7` and the task at hand, while Claude works |
+| **Context window** | How full it is, from 80% |
 | **Plan limits** (5 hours, week) | How much is used, and the time to the reset |
 
 Background tasks that only wait, such as monitors and live updates, get no pill.
@@ -78,6 +80,12 @@ waiting: press Esc. `/pills commands off` keeps only the work in the background,
 
 When two commands start at the same moment and nothing tells whose output is whose, their pills
 show the time and no percent.
+
+## Notifications
+
+A native notification comes when work in the background fails, through the channel you chose in
+Claude Code. `/pills notify all` also tells of work that ends well after a minute or more,
+`/pills notify off` of none.
 
 ## Stop it, and what it cost
 
